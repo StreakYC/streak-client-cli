@@ -1,6 +1,6 @@
 [package]
 name = "fern-cli-sdk"
-version = "0.8.2"
+version = "0.8.3"
 edition = "2021"
 description = "CLI generator — dynamic command surface from OpenAPI and GraphQL schemas"
 license = "Apache-2.0"
