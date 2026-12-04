@@ -8,7 +8,7 @@ pub struct ListContactsQueryRequest {
     /// Include contacts last saved at or after this epoch-seconds timestamp.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub after: Option<i64>,
-    /// Cursor returned by the previous response. Omit or leave blank to start from the beginning.
+    /// Cursor returned by the previous response. Omit or leave empty to start from the beginning.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cursor: Option<String>,
     /// Maximum number of results to return. Defaults to 100. Values above 1000 are capped.

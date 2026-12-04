@@ -54,7 +54,7 @@ impl MeetingsClient {
         box_key: &str,
         request: &GetMeetingsQueryRequest,
         options: Option<RequestOptions>,
-    ) -> Result<MeetingListResponse, ApiError> {
+    ) -> Result<MeetingListResponseWithPaging, ApiError> {
         self.http_client
             .execute_request(
                 Method::GET,

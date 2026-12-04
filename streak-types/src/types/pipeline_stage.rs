@@ -15,12 +15,12 @@ pub struct PipelineStage {
     pub color: PipelineStageColor,
     /// Whether the color is inherited from the pipeline theme.
     #[serde(rename = "isColorFromTheme")]
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub is_color_from_theme: Option<bool>,
+    #[serde(default)]
+    pub is_color_from_theme: bool,
     /// Number of boxes currently in this stage.
     #[serde(rename = "boxCount")]
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub box_count: Option<i64>,
+    #[serde(default)]
+    pub box_count: i64,
 }
 
 impl PipelineStage {
@@ -70,13 +70,15 @@ impl PipelineStageBuilder {
     /// - [`key`](PipelineStageBuilder::key)
     /// - [`name`](PipelineStageBuilder::name)
     /// - [`color`](PipelineStageBuilder::color)
+    /// - [`is_color_from_theme`](PipelineStageBuilder::is_color_from_theme)
+    /// - [`box_count`](PipelineStageBuilder::box_count)
     pub fn build(self) -> Result<PipelineStage, BuildError> {
         Ok(PipelineStage {
             key: self.key.ok_or_else(|| BuildError::missing_field("key"))?,
             name: self.name.ok_or_else(|| BuildError::missing_field("name"))?,
             color: self.color.ok_or_else(|| BuildError::missing_field("color"))?,
-            is_color_from_theme: self.is_color_from_theme,
-            box_count: self.box_count,
+            is_color_from_theme: self.is_color_from_theme.ok_or_else(|| BuildError::missing_field("is_color_from_theme"))?,
+            box_count: self.box_count.ok_or_else(|| BuildError::missing_field("box_count"))?,
         })
     }
 }

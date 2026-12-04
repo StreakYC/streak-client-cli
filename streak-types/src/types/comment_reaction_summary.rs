@@ -2,15 +2,16 @@ pub use crate::prelude::*;
 #[allow(unused_imports)]
 use super::*;
 
+/// Comment reactions grouped by emoji.
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq, Hash)]
 pub struct CommentReactionSummary {
     /// Emoji used for this reaction group.
     #[serde(default)]
     pub emoji: String,
     /// Number of users who reacted with this emoji.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub count: Option<i64>,
-    /// Users who reacted with this emoji, ordered by oldest reaction first.
+    #[serde(default)]
+    pub count: i64,
+    /// Users who reacted with this emoji, ordered by oldest reaction first. A missing user is represented by their key only.
     #[serde(default)]
     pub users: Vec<UserBrief>,
 }
@@ -48,11 +49,12 @@ impl CommentReactionSummaryBuilder {
     /// Consumes the builder and constructs a [`CommentReactionSummary`].
     /// This method will fail if any of the following fields are not set:
     /// - [`emoji`](CommentReactionSummaryBuilder::emoji)
+    /// - [`count`](CommentReactionSummaryBuilder::count)
     /// - [`users`](CommentReactionSummaryBuilder::users)
     pub fn build(self) -> Result<CommentReactionSummary, BuildError> {
         Ok(CommentReactionSummary {
             emoji: self.emoji.ok_or_else(|| BuildError::missing_field("emoji"))?,
-            count: self.count,
+            count: self.count.ok_or_else(|| BuildError::missing_field("count"))?,
             users: self.users.ok_or_else(|| BuildError::missing_field("users"))?,
         })
     }

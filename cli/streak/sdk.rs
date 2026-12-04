@@ -72,7 +72,9 @@ pub fn client(ctx: &AppContext) -> streak_sdk::api::ApiClient {
         tasks: streak_sdk::api::TasksClient { http_client: http_client.clone() },
         contacts: streak_sdk::api::ContactsClient { http_client: http_client.clone() },
         organizations: streak_sdk::api::OrganizationsClient { http_client: http_client.clone() },
+        snippets: streak_sdk::api::SnippetsClient { http_client: http_client.clone() },
         pipeline_stages: streak_sdk::api::PipelineStagesClient { http_client: http_client.clone() },
+        webhooks: streak_sdk::api::WebhooksClient { http_client: http_client.clone() },
         teams: streak_sdk::api::TeamsClient { http_client: http_client.clone() },
     }
 }

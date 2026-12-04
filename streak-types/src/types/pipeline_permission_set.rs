@@ -9,8 +9,8 @@ pub struct PipelinePermissionSet {
     pub permissions: Vec<PipelinePermission>,
     /// Whether users may be assigned this permission set.
     #[serde(rename = "userAssignable")]
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub user_assignable: Option<bool>,
+    #[serde(default)]
+    pub user_assignable: bool,
 }
 
 impl PipelinePermissionSet {
@@ -40,10 +40,11 @@ impl PipelinePermissionSetBuilder {
     /// Consumes the builder and constructs a [`PipelinePermissionSet`].
     /// This method will fail if any of the following fields are not set:
     /// - [`permissions`](PipelinePermissionSetBuilder::permissions)
+    /// - [`user_assignable`](PipelinePermissionSetBuilder::user_assignable)
     pub fn build(self) -> Result<PipelinePermissionSet, BuildError> {
         Ok(PipelinePermissionSet {
             permissions: self.permissions.ok_or_else(|| BuildError::missing_field("permissions"))?,
-            user_assignable: self.user_assignable,
+            user_assignable: self.user_assignable.ok_or_else(|| BuildError::missing_field("user_assignable"))?,
         })
     }
 }

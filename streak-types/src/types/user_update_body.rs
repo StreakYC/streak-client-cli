@@ -2,7 +2,7 @@ pub use crate::prelude::*;
 #[allow(unused_imports)]
 use super::*;
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
 pub struct UserUpdateBody {
     /// IANA timezone identifier for the user, such as America/Los_Angeles.
     #[serde(rename = "timezoneId")]
@@ -16,6 +16,10 @@ pub struct UserUpdateBody {
     #[serde(rename = "lastName")]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_name: Option<String>,
+    /// Avatar icon for agent users.
+    #[serde(rename = "avatarIcon")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub avatar_icon: Option<ColoredIconBody>,
     /// Whether invoice emails should be sent automatically.
     #[serde(rename = "automaticallySendInvoiceEmails")]
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -42,6 +46,7 @@ pub struct UserUpdateBodyBuilder {
     timezone_id: Option<String>,
     first_name: Option<String>,
     last_name: Option<String>,
+    avatar_icon: Option<ColoredIconBody>,
     automatically_send_invoice_emails: Option<bool>,
     emails_to_send_invoice_to: Option<Vec<String>>,
     customer_specified_invoice_data: Option<String>,
@@ -60,6 +65,11 @@ impl UserUpdateBodyBuilder {
 
     pub fn last_name(mut self, value: impl Into<String>) -> Self {
         self.last_name = Some(value.into());
+        self
+    }
+
+    pub fn avatar_icon(mut self, value: ColoredIconBody) -> Self {
+        self.avatar_icon = Some(value);
         self
     }
 
@@ -84,6 +94,7 @@ impl UserUpdateBodyBuilder {
             timezone_id: self.timezone_id,
             first_name: self.first_name,
             last_name: self.last_name,
+            avatar_icon: self.avatar_icon,
             automatically_send_invoice_emails: self.automatically_send_invoice_emails,
             emails_to_send_invoice_to: self.emails_to_send_invoice_to,
             customer_specified_invoice_data: self.customer_specified_invoice_data,

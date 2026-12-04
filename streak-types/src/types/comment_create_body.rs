@@ -17,6 +17,10 @@ pub struct CommentCreateBody {
     #[serde(rename = "searchForAtMentions")]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub search_for_at_mentions: Option<bool>,
+    /// When true, disables notifications to following and assigned users of the box, only users explicitly @mentioned in this comment are notified.
+    #[serde(rename = "disableNotifications")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub disable_notifications: Option<bool>,
 }
 
 impl CommentCreateBody {
@@ -32,6 +36,7 @@ pub struct CommentCreateBodyBuilder {
     mentions: Option<Vec<CommentMentionBody>>,
     parent: Option<String>,
     search_for_at_mentions: Option<bool>,
+    disable_notifications: Option<bool>,
 }
 
 impl CommentCreateBodyBuilder {
@@ -55,6 +60,11 @@ impl CommentCreateBodyBuilder {
         self
     }
 
+    pub fn disable_notifications(mut self, value: bool) -> Self {
+        self.disable_notifications = Some(value);
+        self
+    }
+
     /// Consumes the builder and constructs a [`CommentCreateBody`].
     /// This method will fail if any of the following fields are not set:
     /// - [`message`](CommentCreateBodyBuilder::message)
@@ -64,6 +74,7 @@ impl CommentCreateBodyBuilder {
             mentions: self.mentions,
             parent: self.parent,
             search_for_at_mentions: self.search_for_at_mentions,
+            disable_notifications: self.disable_notifications,
         })
     }
 }

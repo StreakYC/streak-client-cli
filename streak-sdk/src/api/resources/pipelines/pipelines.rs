@@ -242,7 +242,7 @@ impl PipelinesClient {
         &self,
         request: &ListPipelinesQueryRequest,
         options: Option<RequestOptions>,
-    ) -> Result<PipelineListResponse, ApiError> {
+    ) -> Result<PipelineListResponseWithPaging, ApiError> {
         self.http_client
             .execute_request(
                 Method::GET,

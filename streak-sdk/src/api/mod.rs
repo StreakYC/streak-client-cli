@@ -11,8 +11,8 @@ pub mod resources;
 
 pub use resources::{
     ApiClient, ApiKeysClient, BoxesClient, CommentsClient, ContactsClient, MeetingsClient,
-    OrganizationsClient, PipelineStagesClient, PipelinesClient, TasksClient, TeamsClient,
-    UsersClient,
+    OrganizationsClient, PipelineStagesClient, PipelinesClient, SnippetsClient, TasksClient,
+    TeamsClient, UsersClient, WebhooksClient,
 };
 
 pub use streak_types::*;

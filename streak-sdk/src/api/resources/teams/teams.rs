@@ -198,7 +198,7 @@ impl TeamsClient {
         &self,
         request: &GetCurrentUserTeamsQueryRequest,
         options: Option<RequestOptions>,
-    ) -> Result<TeamListResponse, ApiError> {
+    ) -> Result<TeamListResponseWithPaging, ApiError> {
         self.http_client
             .execute_request(
                 Method::GET,

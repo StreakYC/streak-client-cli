@@ -15,8 +15,8 @@ pub struct TeamAclEntry {
     pub permission_set_name: String,
     /// Whether the permission is fixed and cannot be edited by the requester.
     #[serde(rename = "isReadOnly")]
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub is_read_only: Option<bool>,
+    #[serde(default)]
+    pub is_read_only: bool,
 }
 
 impl TeamAclEntry {
@@ -53,11 +53,12 @@ impl TeamAclEntryBuilder {
     /// This method will fail if any of the following fields are not set:
     /// - [`user_key`](TeamAclEntryBuilder::user_key)
     /// - [`permission_set_name`](TeamAclEntryBuilder::permission_set_name)
+    /// - [`is_read_only`](TeamAclEntryBuilder::is_read_only)
     pub fn build(self) -> Result<TeamAclEntry, BuildError> {
         Ok(TeamAclEntry {
             user_key: self.user_key.ok_or_else(|| BuildError::missing_field("user_key"))?,
             permission_set_name: self.permission_set_name.ok_or_else(|| BuildError::missing_field("permission_set_name"))?,
-            is_read_only: self.is_read_only,
+            is_read_only: self.is_read_only.ok_or_else(|| BuildError::missing_field("is_read_only"))?,
         })
     }
 }

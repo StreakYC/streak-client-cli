@@ -2,6 +2,7 @@ pub use crate::prelude::*;
 #[allow(unused_imports)]
 use super::*;
 
+/// A user mention within comment text.
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq, Hash)]
 pub struct CommentMention {
     /// Key for the mentioned user.
@@ -9,11 +10,11 @@ pub struct CommentMention {
     #[serde(default)]
     pub user_key: String,
     /// Zero-based character offset where the mention starts.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub offset: Option<i64>,
+    #[serde(default)]
+    pub offset: i64,
     /// Character length of the mention.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub length: Option<i64>,
+    #[serde(default)]
+    pub length: i64,
 }
 
 impl CommentMention {
@@ -49,11 +50,13 @@ impl CommentMentionBuilder {
     /// Consumes the builder and constructs a [`CommentMention`].
     /// This method will fail if any of the following fields are not set:
     /// - [`user_key`](CommentMentionBuilder::user_key)
+    /// - [`offset`](CommentMentionBuilder::offset)
+    /// - [`length`](CommentMentionBuilder::length)
     pub fn build(self) -> Result<CommentMention, BuildError> {
         Ok(CommentMention {
             user_key: self.user_key.ok_or_else(|| BuildError::missing_field("user_key"))?,
-            offset: self.offset,
-            length: self.length,
+            offset: self.offset.ok_or_else(|| BuildError::missing_field("offset"))?,
+            length: self.length.ok_or_else(|| BuildError::missing_field("length"))?,
         })
     }
 }

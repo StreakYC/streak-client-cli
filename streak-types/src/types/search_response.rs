@@ -12,8 +12,8 @@ pub struct SearchResponse {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub query: Option<String>,
     /// Zero-based page number returned by the search.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub page: Option<i64>,
+    #[serde(default)]
+    pub page: i64,
 }
 
 impl SearchResponse {
@@ -49,11 +49,12 @@ impl SearchResponseBuilder {
     /// Consumes the builder and constructs a [`SearchResponse`].
     /// This method will fail if any of the following fields are not set:
     /// - [`results`](SearchResponseBuilder::results)
+    /// - [`page`](SearchResponseBuilder::page)
     pub fn build(self) -> Result<SearchResponse, BuildError> {
         Ok(SearchResponse {
             results: self.results.ok_or_else(|| BuildError::missing_field("results"))?,
             query: self.query,
-            page: self.page,
+            page: self.page.ok_or_else(|| BuildError::missing_field("page"))?,
         })
     }
 }

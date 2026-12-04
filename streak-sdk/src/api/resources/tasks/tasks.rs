@@ -55,7 +55,7 @@ impl TasksClient {
         box_key: &str,
         request: &GetTasksForBoxQueryRequest,
         options: Option<RequestOptions>,
-    ) -> Result<TaskListResponse, ApiError> {
+    ) -> Result<TaskListResponseWithPaging, ApiError> {
         self.http_client
             .execute_request(
                 Method::GET,
@@ -171,7 +171,7 @@ impl TasksClient {
         &self,
         request: &GetAssignedTasksQueryRequest,
         options: Option<RequestOptions>,
-    ) -> Result<TaskListResponse, ApiError> {
+    ) -> Result<TaskListResponseWithPaging, ApiError> {
         self.http_client
             .execute_request(
                 Method::GET,

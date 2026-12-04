@@ -2,6 +2,7 @@ pub use crate::prelude::*;
 #[allow(unused_imports)]
 use super::*;
 
+/// A call log or meeting note attached to a box.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Hash)]
 pub struct Meeting {
     /// Key for this meeting.
@@ -21,8 +22,8 @@ pub struct Meeting {
     pub creator_key: String,
     /// Whether this meeting is a draft.
     #[serde(rename = "isDraft")]
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub is_draft: Option<bool>,
+    #[serde(default)]
+    pub is_draft: bool,
     /// Task keys associated with this meeting.
     #[serde(rename = "taskKeys")]
     #[serde(default)]
@@ -39,8 +40,8 @@ pub struct Meeting {
     #[serde(default)]
     pub start_timestamp: i64,
     /// Meeting duration in milliseconds.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub duration: Option<i64>,
+    #[serde(default)]
+    pub duration: i64,
     /// Meeting notes.
     #[serde(default)]
     pub notes: String,
@@ -140,10 +141,12 @@ impl MeetingBuilder {
     /// - [`box_key`](MeetingBuilder::box_key)
     /// - [`pipeline_key`](MeetingBuilder::pipeline_key)
     /// - [`creator_key`](MeetingBuilder::creator_key)
+    /// - [`is_draft`](MeetingBuilder::is_draft)
     /// - [`task_keys`](MeetingBuilder::task_keys)
     /// - [`creation_date`](MeetingBuilder::creation_date)
     /// - [`meeting_type`](MeetingBuilder::meeting_type)
     /// - [`start_timestamp`](MeetingBuilder::start_timestamp)
+    /// - [`duration`](MeetingBuilder::duration)
     /// - [`notes`](MeetingBuilder::notes)
     /// - [`last_saved_timestamp`](MeetingBuilder::last_saved_timestamp)
     pub fn build(self) -> Result<Meeting, BuildError> {
@@ -152,12 +155,12 @@ impl MeetingBuilder {
             box_key: self.box_key.ok_or_else(|| BuildError::missing_field("box_key"))?,
             pipeline_key: self.pipeline_key.ok_or_else(|| BuildError::missing_field("pipeline_key"))?,
             creator_key: self.creator_key.ok_or_else(|| BuildError::missing_field("creator_key"))?,
-            is_draft: self.is_draft,
+            is_draft: self.is_draft.ok_or_else(|| BuildError::missing_field("is_draft"))?,
             task_keys: self.task_keys.ok_or_else(|| BuildError::missing_field("task_keys"))?,
             creation_date: self.creation_date.ok_or_else(|| BuildError::missing_field("creation_date"))?,
             meeting_type: self.meeting_type.ok_or_else(|| BuildError::missing_field("meeting_type"))?,
             start_timestamp: self.start_timestamp.ok_or_else(|| BuildError::missing_field("start_timestamp"))?,
-            duration: self.duration,
+            duration: self.duration.ok_or_else(|| BuildError::missing_field("duration"))?,
             notes: self.notes.ok_or_else(|| BuildError::missing_field("notes"))?,
             last_saved_timestamp: self.last_saved_timestamp.ok_or_else(|| BuildError::missing_field("last_saved_timestamp"))?,
         })

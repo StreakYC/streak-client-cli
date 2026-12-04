@@ -11,7 +11,9 @@
 //! - **Tasks**
 //! - **Contacts**
 //! - **Organizations**
+//! - **Snippets**
 //! - **Pipeline Stages**
+//! - **Webhooks**
 //! - **Teams**
 
 use crate::api::*;
@@ -26,9 +28,11 @@ pub mod meetings;
 pub mod organizations;
 pub mod pipeline_stages;
 pub mod pipelines;
+pub mod snippets;
 pub mod tasks;
 pub mod teams;
 pub mod users;
+pub mod webhooks;
 pub struct ApiClient {
     pub config: ClientConfig,
     pub http_client: HttpClient,
@@ -41,7 +45,9 @@ pub struct ApiClient {
     pub tasks: TasksClient,
     pub contacts: ContactsClient,
     pub organizations: OrganizationsClient,
+    pub snippets: SnippetsClient,
     pub pipeline_stages: PipelineStagesClient,
+    pub webhooks: WebhooksClient,
     pub teams: TeamsClient,
 }
 
@@ -59,7 +65,9 @@ impl ApiClient {
             tasks: TasksClient::new(config.clone())?,
             contacts: ContactsClient::new(config.clone())?,
             organizations: OrganizationsClient::new(config.clone())?,
+            snippets: SnippetsClient::new(config.clone())?,
             pipeline_stages: PipelineStagesClient::new(config.clone())?,
+            webhooks: WebhooksClient::new(config.clone())?,
             teams: TeamsClient::new(config.clone())?,
         })
     }
@@ -134,6 +142,8 @@ pub use meetings::MeetingsClient;
 pub use organizations::OrganizationsClient;
 pub use pipeline_stages::PipelineStagesClient;
 pub use pipelines::PipelinesClient;
+pub use snippets::SnippetsClient;
 pub use tasks::TasksClient;
 pub use teams::TeamsClient;
 pub use users::UsersClient;
+pub use webhooks::WebhooksClient;

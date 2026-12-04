@@ -10,8 +10,8 @@ pub struct ContactLink {
     pub key: String,
     /// Whether Streak linked this record automatically.
     #[serde(rename = "isMagicLinked")]
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub is_magic_linked: Option<bool>,
+    #[serde(default)]
+    pub is_magic_linked: bool,
     /// Time the relationship was created, in epoch milliseconds.
     #[serde(rename = "creationTimestamp")]
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -51,10 +51,11 @@ impl ContactLinkBuilder {
     /// Consumes the builder and constructs a [`ContactLink`].
     /// This method will fail if any of the following fields are not set:
     /// - [`key`](ContactLinkBuilder::key)
+    /// - [`is_magic_linked`](ContactLinkBuilder::is_magic_linked)
     pub fn build(self) -> Result<ContactLink, BuildError> {
         Ok(ContactLink {
             key: self.key.ok_or_else(|| BuildError::missing_field("key"))?,
-            is_magic_linked: self.is_magic_linked,
+            is_magic_linked: self.is_magic_linked.ok_or_else(|| BuildError::missing_field("is_magic_linked"))?,
             creation_timestamp: self.creation_timestamp,
         })
     }

@@ -31,6 +31,10 @@ pub struct User {
     #[serde(rename = "googleProfilePhotoUrl")]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub google_profile_photo_url: Option<String>,
+    /// Avatar icon shown instead of a photo. Currently always present for agents; absent for humans.
+    #[serde(rename = "avatarIcon")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub avatar_icon: Option<ColoredIcon>,
     /// URL of the user's Google profile, when available.
     #[serde(rename = "googleProfileLink")]
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -56,16 +60,16 @@ pub struct User {
     pub user_type: UserType,
     /// Whether security report emails are enabled for the user's team pipelines.
     #[serde(rename = "securityReportOnTeamsPipelines")]
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub security_report_on_teams_pipelines: Option<bool>,
+    #[serde(default)]
+    pub security_report_on_teams_pipelines: bool,
     /// Whether external sharing is restricted on the user's team pipelines.
     #[serde(rename = "externalSharingRestrictionOnTeamsPipelines")]
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub external_sharing_restriction_on_teams_pipelines: Option<bool>,
+    #[serde(default)]
+    pub external_sharing_restriction_on_teams_pipelines: bool,
     /// Whether invoice emails should be sent automatically for the user's billing context.
     #[serde(rename = "automaticallySendInvoiceEmails")]
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub automatically_send_invoice_emails: Option<bool>,
+    #[serde(default)]
+    pub automatically_send_invoice_emails: bool,
     /// Additional email addresses that should receive invoice emails.
     #[serde(rename = "emailsToSendInvoiceTo")]
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -80,8 +84,8 @@ pub struct User {
     pub first_oauth_timestamp: Option<i64>,
     /// Whether the user wants to receive task digest emails.
     #[serde(rename = "wantsTaskDigestEmail")]
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub wants_task_digest_email: Option<bool>,
+    #[serde(default)]
+    pub wants_task_digest_email: bool,
     /// Display name Streak uses for the user in UI surfaces.
     #[serde(rename = "displayName")]
     #[serde(default)]
@@ -107,6 +111,7 @@ pub struct UserBuilder {
     last_seen_timestamp: Option<i64>,
     google_profile_id: Option<String>,
     google_profile_photo_url: Option<String>,
+    avatar_icon: Option<ColoredIcon>,
     google_profile_link: Option<String>,
     google_profile_full_name: Option<String>,
     google_profile_first_name: Option<String>,
@@ -157,6 +162,11 @@ impl UserBuilder {
 
     pub fn google_profile_photo_url(mut self, value: impl Into<String>) -> Self {
         self.google_profile_photo_url = Some(value.into());
+        self
+    }
+
+    pub fn avatar_icon(mut self, value: ColoredIcon) -> Self {
+        self.avatar_icon = Some(value);
         self
     }
 
@@ -242,6 +252,10 @@ impl UserBuilder {
     /// - [`last_updated_timestamp`](UserBuilder::last_updated_timestamp)
     /// - [`last_saved_timestamp`](UserBuilder::last_saved_timestamp)
     /// - [`user_type`](UserBuilder::user_type)
+    /// - [`security_report_on_teams_pipelines`](UserBuilder::security_report_on_teams_pipelines)
+    /// - [`external_sharing_restriction_on_teams_pipelines`](UserBuilder::external_sharing_restriction_on_teams_pipelines)
+    /// - [`automatically_send_invoice_emails`](UserBuilder::automatically_send_invoice_emails)
+    /// - [`wants_task_digest_email`](UserBuilder::wants_task_digest_email)
     /// - [`display_name`](UserBuilder::display_name)
     /// - [`key`](UserBuilder::key)
     pub fn build(self) -> Result<User, BuildError> {
@@ -253,19 +267,20 @@ impl UserBuilder {
             last_seen_timestamp: self.last_seen_timestamp,
             google_profile_id: self.google_profile_id,
             google_profile_photo_url: self.google_profile_photo_url,
+            avatar_icon: self.avatar_icon,
             google_profile_link: self.google_profile_link,
             google_profile_full_name: self.google_profile_full_name,
             google_profile_first_name: self.google_profile_first_name,
             google_profile_last_name: self.google_profile_last_name,
             timezone_id: self.timezone_id,
             user_type: self.user_type.ok_or_else(|| BuildError::missing_field("user_type"))?,
-            security_report_on_teams_pipelines: self.security_report_on_teams_pipelines,
-            external_sharing_restriction_on_teams_pipelines: self.external_sharing_restriction_on_teams_pipelines,
-            automatically_send_invoice_emails: self.automatically_send_invoice_emails,
+            security_report_on_teams_pipelines: self.security_report_on_teams_pipelines.ok_or_else(|| BuildError::missing_field("security_report_on_teams_pipelines"))?,
+            external_sharing_restriction_on_teams_pipelines: self.external_sharing_restriction_on_teams_pipelines.ok_or_else(|| BuildError::missing_field("external_sharing_restriction_on_teams_pipelines"))?,
+            automatically_send_invoice_emails: self.automatically_send_invoice_emails.ok_or_else(|| BuildError::missing_field("automatically_send_invoice_emails"))?,
             emails_to_send_invoice_to: self.emails_to_send_invoice_to,
             customer_specified_invoice_data: self.customer_specified_invoice_data,
             first_oauth_timestamp: self.first_oauth_timestamp,
-            wants_task_digest_email: self.wants_task_digest_email,
+            wants_task_digest_email: self.wants_task_digest_email.ok_or_else(|| BuildError::missing_field("wants_task_digest_email"))?,
             display_name: self.display_name.ok_or_else(|| BuildError::missing_field("display_name"))?,
             key: self.key.ok_or_else(|| BuildError::missing_field("key"))?,
         })

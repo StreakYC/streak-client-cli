@@ -23,16 +23,16 @@ pub struct Team {
     pub name: String,
     /// Whether sharing outside the team is restricted.
     #[serde(rename = "sharingRestrictedToTeam")]
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub sharing_restricted_to_team: Option<bool>,
+    #[serde(default)]
+    pub sharing_restricted_to_team: bool,
     /// Whether requests to join the team are approved automatically.
     #[serde(rename = "automaticallyApproveJoinRequests")]
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub automatically_approve_join_requests: Option<bool>,
+    #[serde(default)]
+    pub automatically_approve_join_requests: bool,
     /// Whether invoice emails are sent automatically for this team.
     #[serde(rename = "automaticallySendInvoiceEmails")]
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub automatically_send_invoice_emails: Option<bool>,
+    #[serde(default)]
+    pub automatically_send_invoice_emails: bool,
     /// Additional email addresses that receive team invoices.
     #[serde(rename = "emailsToSendInvoiceTo")]
     #[serde(default)]
@@ -162,6 +162,9 @@ impl TeamBuilder {
     /// - [`creator`](TeamBuilder::creator)
     /// - [`members`](TeamBuilder::members)
     /// - [`name`](TeamBuilder::name)
+    /// - [`sharing_restricted_to_team`](TeamBuilder::sharing_restricted_to_team)
+    /// - [`automatically_approve_join_requests`](TeamBuilder::automatically_approve_join_requests)
+    /// - [`automatically_send_invoice_emails`](TeamBuilder::automatically_send_invoice_emails)
     /// - [`emails_to_send_invoice_to`](TeamBuilder::emails_to_send_invoice_to)
     /// - [`last_saved_timestamp`](TeamBuilder::last_saved_timestamp)
     /// - [`contact_org_list_permissions`](TeamBuilder::contact_org_list_permissions)
@@ -174,9 +177,9 @@ impl TeamBuilder {
             creator: self.creator.ok_or_else(|| BuildError::missing_field("creator"))?,
             members: self.members.ok_or_else(|| BuildError::missing_field("members"))?,
             name: self.name.ok_or_else(|| BuildError::missing_field("name"))?,
-            sharing_restricted_to_team: self.sharing_restricted_to_team,
-            automatically_approve_join_requests: self.automatically_approve_join_requests,
-            automatically_send_invoice_emails: self.automatically_send_invoice_emails,
+            sharing_restricted_to_team: self.sharing_restricted_to_team.ok_or_else(|| BuildError::missing_field("sharing_restricted_to_team"))?,
+            automatically_approve_join_requests: self.automatically_approve_join_requests.ok_or_else(|| BuildError::missing_field("automatically_approve_join_requests"))?,
+            automatically_send_invoice_emails: self.automatically_send_invoice_emails.ok_or_else(|| BuildError::missing_field("automatically_send_invoice_emails"))?,
             emails_to_send_invoice_to: self.emails_to_send_invoice_to.ok_or_else(|| BuildError::missing_field("emails_to_send_invoice_to"))?,
             billing_admin: self.billing_admin,
             last_saved_timestamp: self.last_saved_timestamp.ok_or_else(|| BuildError::missing_field("last_saved_timestamp"))?,

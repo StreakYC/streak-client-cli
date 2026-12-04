@@ -14,8 +14,8 @@ pub struct SearchBoxResult {
     pub name: Option<String>,
     /// Timestamp when the box was last updated, in epoch milliseconds.
     #[serde(rename = "lastUpdatedTimestamp")]
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub last_updated_timestamp: Option<i64>,
+    #[serde(default)]
+    pub last_updated_timestamp: i64,
     /// User keys assigned to the box.
     #[serde(rename = "assignedToKeys")]
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -81,11 +81,12 @@ impl SearchBoxResultBuilder {
     /// Consumes the builder and constructs a [`SearchBoxResult`].
     /// This method will fail if any of the following fields are not set:
     /// - [`box_key`](SearchBoxResultBuilder::box_key)
+    /// - [`last_updated_timestamp`](SearchBoxResultBuilder::last_updated_timestamp)
     pub fn build(self) -> Result<SearchBoxResult, BuildError> {
         Ok(SearchBoxResult {
             box_key: self.box_key.ok_or_else(|| BuildError::missing_field("box_key"))?,
             name: self.name,
-            last_updated_timestamp: self.last_updated_timestamp,
+            last_updated_timestamp: self.last_updated_timestamp.ok_or_else(|| BuildError::missing_field("last_updated_timestamp"))?,
             assigned_to_keys: self.assigned_to_keys,
             stage_key: self.stage_key,
             pipeline_key: self.pipeline_key,

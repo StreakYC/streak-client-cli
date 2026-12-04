@@ -70,8 +70,8 @@ pub struct Pipeline {
     pub creation_source_type: ActivitySourceType,
     /// Current number of boxes in the pipeline.
     #[serde(rename = "boxCount")]
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub box_count: Option<i64>,
+    #[serde(default)]
+    pub box_count: i64,
     /// Timestamp when the pipeline was last persisted, in epoch milliseconds.
     #[serde(rename = "lastSavedTimestamp")]
     #[serde(default)]
@@ -226,6 +226,7 @@ impl PipelineBuilder {
     /// - [`default_permission_set_name`](PipelineBuilder::default_permission_set_name)
     /// - [`acl_entries`](PipelineBuilder::acl_entries)
     /// - [`creation_source_type`](PipelineBuilder::creation_source_type)
+    /// - [`box_count`](PipelineBuilder::box_count)
     /// - [`last_saved_timestamp`](PipelineBuilder::last_saved_timestamp)
     pub fn build(self) -> Result<Pipeline, BuildError> {
         Ok(Pipeline {
@@ -247,7 +248,7 @@ impl PipelineBuilder {
             default_permission_set_name: self.default_permission_set_name.ok_or_else(|| BuildError::missing_field("default_permission_set_name"))?,
             acl_entries: self.acl_entries.ok_or_else(|| BuildError::missing_field("acl_entries"))?,
             creation_source_type: self.creation_source_type.ok_or_else(|| BuildError::missing_field("creation_source_type"))?,
-            box_count: self.box_count,
+            box_count: self.box_count.ok_or_else(|| BuildError::missing_field("box_count"))?,
             last_saved_timestamp: self.last_saved_timestamp.ok_or_else(|| BuildError::missing_field("last_saved_timestamp"))?,
         })
     }

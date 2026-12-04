@@ -45,7 +45,7 @@ impl CommentsClient {
         &self,
         box_key: &str,
         options: Option<RequestOptions>,
-    ) -> Result<CommentListResponse, ApiError> {
+    ) -> Result<CommentListResponseWithPaging, ApiError> {
         self.http_client
             .execute_request(
                 Method::GET,
@@ -88,6 +88,7 @@ impl CommentsClient {
     ///                 mentions: None,
     ///                 parent: None,
     ///                 search_for_at_mentions: None,
+    ///                 disable_notifications: None,
     ///             },
     ///             None,
     ///         )

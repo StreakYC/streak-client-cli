@@ -171,12 +171,95 @@ impl UsersClient {
         &self,
         team_key: &str,
         options: Option<RequestOptions>,
-    ) -> Result<UserListResponse, ApiError> {
+    ) -> Result<UserListResponseWithPaging, ApiError> {
         self.http_client
             .execute_request(
                 Method::GET,
                 &format!("v2/teams/{}/users", team_key),
                 None,
+                None,
+                options,
+            )
+            .await
+    }
+
+    /// Returns the authenticated user's settings.
+    ///
+    /// # Arguments
+    ///
+    /// * `options` - Additional request options such as headers, timeout, etc.
+    ///
+    /// # Returns
+    ///
+    /// JSON response from the API
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use streak_sdk::prelude::*;
+    ///
+    /// #[tokio::main]
+    /// async fn main() {
+    ///     let config = ClientConfig {
+    ///         token: Some("<token>".to_string()),
+    ///         ..Default::default()
+    ///     };
+    ///     let client = StreakClient::new(config).expect("Failed to build client");
+    ///     client.users.get_user_settings(None).await;
+    /// }
+    /// ```
+    pub async fn get_user_settings(
+        &self,
+        options: Option<RequestOptions>,
+    ) -> Result<UserSettings, ApiError> {
+        self.http_client
+            .execute_request(Method::GET, "v2/users/me/settings", None, None, options)
+            .await
+    }
+
+    /// Updates the supplied settings fields. Omitted fields remain unchanged. Specifying an individual field as null resets it to its default value.
+    ///
+    /// # Arguments
+    ///
+    /// * `options` - Additional request options such as headers, timeout, etc.
+    ///
+    /// # Returns
+    ///
+    /// JSON response from the API
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use streak_sdk::prelude::*;
+    ///
+    /// #[tokio::main]
+    /// async fn main() {
+    ///     let config = ClientConfig {
+    ///         token: Some("<token>".to_string()),
+    ///         ..Default::default()
+    ///     };
+    ///     let client = StreakClient::new(config).expect("Failed to build client");
+    ///     client
+    ///         .users
+    ///         .update_user_settings(
+    ///             &UserSettingsV2Body {
+    ///                 ..Default::default()
+    ///             },
+    ///             None,
+    ///         )
+    ///         .await;
+    /// }
+    /// ```
+    pub async fn update_user_settings(
+        &self,
+        request: &UserSettingsV2Body,
+        options: Option<RequestOptions>,
+    ) -> Result<UserSettings, ApiError> {
+        self.http_client
+            .execute_request(
+                Method::POST,
+                "v2/users/me/settings",
+                Some(serde_json::to_value(request).map_err(ApiError::Serialization)?),
                 None,
                 options,
             )

@@ -13,9 +13,11 @@ Full command reference for `streak`.
 - [`streak pipeline-stages`](#streak-pipeline-stages)
 - [`streak pipelines`](#streak-pipelines)
 - [`streak search`](#streak-search)
+- [`streak snippets`](#streak-snippets)
 - [`streak tasks`](#streak-tasks)
 - [`streak teams`](#streak-teams)
 - [`streak users`](#streak-users)
+- [`streak webhooks`](#streak-webhooks)
 
 ---
 
@@ -56,6 +58,83 @@ Lists API keys owned by the current user
 
 ### `streak boxes`
 
+#### `streak boxes batch-delete-boxes`
+
+Deletes the supplied boxes and their related records. Duplicate keys and missing boxes are ignored.
+
+`POST /v2/pipelines/{pipelineKey}/boxes/batch/delete`
+
+| Flag | Type | Required | Description |
+|------|------|----------|-------------|
+| `--pipeline-key` | `string` | Yes |  |
+| `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
+
+#### `streak boxes batch-get-boxes`
+
+Returns boxes for the supplied keys. Missing or inaccessible boxes are omitted. All boxes must belong to the pipeline in the URL
+
+`POST /v2/pipelines/{pipelineKey}/boxes/batch/get`
+
+| Flag | Type | Required | Description |
+|------|------|----------|-------------|
+| `--pipeline-key` | `string` | Yes |  |
+| `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
+
+#### `streak boxes batch-update-boxes`
+
+Updates the supplied boxes in a pipeline. Every box must exist and be editable by the current user.
+
+`POST /v2/pipelines/{pipelineKey}/boxes/batch/update`
+
+| Flag | Type | Required | Description |
+|------|------|----------|-------------|
+| `--pipeline-key` | `string` | Yes |  |
+| `--override-validator` | `boolean` | No | Override blocking box validation rules when the current user has permission. |
+| `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
+
+#### `streak boxes create-box`
+
+Creates a box in the specified pipeline
+
+`POST /v2/pipelines/{pipelineKey}/boxes`
+
+| Flag | Type | Required | Description |
+|------|------|----------|-------------|
+| `--pipeline-key` | `string` | Yes |  |
+| `--override-validator` | `boolean` | No | Override blocking box validation rules when the current user has permission. |
+| `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
+
+#### `streak boxes delete-box`
+
+Deletes a box and all of its contents. Leaves linked boxes, contacts and orgs untouched.
+
+`DELETE /v1/boxes/{boxKey}`
+
+| Flag | Type | Required | Description |
+|------|------|----------|-------------|
+| `--box-key` | `string` | Yes |  |
+
+#### `streak boxes get-box`
+
+Returns a box by key, including its custom fields, linked records and activity statistics.
+
+`GET /v1/boxes/{boxKey}`
+
+| Flag | Type | Required | Description |
+|------|------|----------|-------------|
+| `--box-key` | `string` | Yes |  |
+
+#### `streak boxes get-box-field`
+
+Returns one custom field value from a box. An unset value is omitted.
+
+`GET /v1/boxes/{boxKey}/fields/{fieldKey}`
+
+| Flag | Type | Required | Description |
+|------|------|----------|-------------|
+| `--box-key` | `string` | Yes |  |
+| `--field-key` | `string` | Yes |  |
+
 #### `streak boxes get-box-markdown`
 
 Returns the box as one markdown document: an overview, its columns, contacts, organizations, linked boxes, tasks and pipeline, followed by its timeline. Every timestamp is ISO-8601 UTC. The document's structure is best-effort and may change; use the JSON endpoints for a stable contract.
@@ -66,6 +145,124 @@ Returns the box as one markdown document: an overview, its columns, contacts, or
 |------|------|----------|-------------|
 | `--box-key` | `string` | Yes |  |
 | `--max-tokens` | `integer,null (int32)` | No | A token cap for the entire document, counted with OpenAI's o200k_base encoding. It covers the box sections first, then uses the remaining tokens for the timeline. A marker shows where entries were left out. If the box does not fit under the cap, a 400 error shows the minimum it needs. Omit the cap to return the full box. |
+
+#### `streak boxes get-recent-boxes`
+
+Returns boxes recently viewed by the current user, most recently viewed first. Only accessible boxes are returned, so permission filtering may reduce the number of results. Limits above 20 are clamped to 20.
+
+`GET /v2/boxes/recent`
+
+| Flag | Type | Required | Description |
+|------|------|----------|-------------|
+| `--limit` | `integer (int32)` | No | Number of items to return. Default: 5, Maximum: 20 |
+
+#### `streak boxes get-timeline`
+
+Returns activity visible to the current user. Items are newest first by default. Replies and attachments are grouped under their parent. Use nextPage alone to continue a page with the same filters and order.
+
+`GET /v2/boxes/{boxKey}/timeline`
+
+| Flag | Type | Required | Description |
+|------|------|----------|-------------|
+| `--box-key` | `string` | Yes |  |
+| `--direction` | `Descending | Ascending` | No | Chronological order: Descending (default) or Ascending, case insensitive. |
+| `--filters` | `string,null` | No | JSON array of activity filters: CALL_LOGS, COMMENTS, FILES, EMAILS, HANGOUTS_CHAT, MEETING_NOTES, CALENDAR_EVENTS, NEWSFEED_BOX_CREATION_MOVE, NEWSFEED_BOX_EDIT, AGENT_RUNS. Omit for all supported activity; an empty array returns none. |
+| `--next-page` | `string` | No | Opaque continuation token returned as nextPage. It preserves the original limit, direction, start, and filters. Send it without those other parameters. |
+| `--limit` | `integer (int32)` | No | Number of items to return. Default: 100000 |
+
+#### `streak boxes get-trending-boxes`
+
+Returns accessible boxes viewed by teammates in the last seven days, ordered by the number of distinct viewers. The current user's views are excluded. Limits above 20 are clamped to 20.
+
+`GET /v2/boxes/trending`
+
+| Flag | Type | Required | Description |
+|------|------|----------|-------------|
+| `--limit` | `integer (int32)` | No | Number of items to return. Default: 10, Maximum: 20 |
+
+#### `streak boxes list-box-fields`
+
+Returns the box's custom field values in pipeline field order. Unset values are omitted.
+
+`GET /v1/boxes/{boxKey}/fields`
+
+| Flag | Type | Required | Description |
+|------|------|----------|-------------|
+| `--box-key` | `string` | Yes |  |
+
+#### `streak boxes list-boxes`
+
+Returns boxes the current user can read in a pipeline. Omit limit to return all matching boxes. Pagination is applied before permission filtering.
+
+`GET /v2/pipelines/{pipelineKey}/boxes`
+
+| Flag | Type | Required | Description |
+|------|------|----------|-------------|
+| `--pipeline-key` | `string` | Yes |  |
+| `--assigned-to-key` | `string,null` | No | Only return boxes assigned to this user. Assigned-only access always limits results to the current user. |
+| `--sort-by` | `string` | No | Sort order; defaults to creationTimestamp. |
+| `--stage-key` | `string,null` | No | Only return boxes in this stage. |
+| `--limit` | `integer (int32)` | No | Number of items to return. Maximum: 1000 |
+| `--page` | `integer (int32)` | No | Zero-based page number |
+
+#### `streak boxes list-contact-boxes`
+
+Returns accessible boxes linked to a contact. Pass the returned cursor to continue. hasNextPage indicates whether a continuation cursor is available, even if permission filtering leaves the results empty.
+
+`GET /v2/contacts/{contactKey}/boxes`
+
+| Flag | Type | Required | Description |
+|------|------|----------|-------------|
+| `--contact-key` | `string` | Yes |  |
+| `--cursor` | `string,null` | No | Cursor returned by the previous response. Omit or leave empty to start from the beginning. |
+
+#### `streak boxes list-organization-boxes`
+
+Returns accessible boxes linked to an organization. Pass the returned cursor to continue. hasNextPage indicates whether a continuation cursor is available, even if permission filtering leaves the results empty.
+
+`GET /v2/organizations/{organizationKey}/boxes`
+
+| Flag | Type | Required | Description |
+|------|------|----------|-------------|
+| `--organization-key` | `string` | Yes |  |
+| `--cursor` | `string,null` | No | Cursor returned by the previous response. Omit or leave empty to start from the beginning. |
+
+#### `streak boxes update-box`
+
+Applies the supplied properties to a box. Omitted or null properties leave values unchanged.
+
+`POST /v1/boxes/{boxKey}`
+
+| Flag | Type | Required | Description |
+|------|------|----------|-------------|
+| `--box-key` | `string` | Yes |  |
+| `--override-validator` | `boolean` | No | Override blocking box validation rules when the current user has permission. |
+| `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
+
+#### `streak boxes update-field`
+
+Sets a custom field value. Omit value or send null to clear the field.
+
+`POST /v1/boxes/{boxKey}/fields/{fieldKey}`
+
+| Flag | Type | Required | Description |
+|------|------|----------|-------------|
+| `--box-key` | `string` | Yes |  |
+| `--field-key` | `string` | Yes |  |
+| `--override-validator` | `boolean` | No | Override blocking box validation rules when the current user has permission. |
+| `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
+
+#### `streak boxes update-fields`
+
+Sets the supplied custom fields. Null or omitted values clear fields. Date values in this legacy response are epoch-millisecond strings.
+
+`POST /v1/boxes/{boxKey}/fields`
+
+| Flag | Type | Required | Description |
+|------|------|----------|-------------|
+| `--box-key` | `string` | Yes |  |
+| `--override-validator` | `boolean` | No | Override blocking box validation rules when the current user has permission. |
+| `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
 
 ---
 
@@ -161,6 +358,17 @@ Creates a contact from its basic details. Links and custom fields require a subs
 | `--get-if-existing` | `boolean,null` | No | Return an existing email match instead of creating a contact. When getIfExisting=true, an email match is returned without merging new values. |
 | `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
 
+#### `streak contacts create-contact-field`
+
+Creates a custom contact field for a team and assigns its field key.
+
+`POST /v2/teams/{teamKey}/contacts/fields`
+
+| Flag | Type | Required | Description |
+|------|------|----------|-------------|
+| `--team-key` | `string` | Yes |  |
+| `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
+
 #### `streak contacts delete-contact`
 
 Deletes a contact and schedules cleanup of its links. A missing contact returns 404.
@@ -170,6 +378,17 @@ Deletes a contact and schedules cleanup of its links. A missing contact returns 
 | Flag | Type | Required | Description |
 |------|------|----------|-------------|
 | `--contact-key` | `string` | Yes | Key of the contact. |
+
+#### `streak contacts delete-contact-field`
+
+Deletes a custom contact field definition and schedules its stored values for removal.
+
+`DELETE /v2/teams/{teamKey}/contacts/fields/{fieldKey}`
+
+| Flag | Type | Required | Description |
+|------|------|----------|-------------|
+| `--field-key` | `string` | Yes |  |
+| `--team-key` | `string` | Yes |  |
 
 #### `streak contacts get-contact`
 
@@ -181,6 +400,17 @@ Returns an accessible contact by key.
 |------|------|----------|-------------|
 | `--contact-key` | `string` | Yes | Key of the contact. |
 
+#### `streak contacts get-contact-field`
+
+Returns one custom contact field definition for a team.
+
+`GET /v2/teams/{teamKey}/contacts/fields/{fieldKey}`
+
+| Flag | Type | Required | Description |
+|------|------|----------|-------------|
+| `--field-key` | `string` | Yes |  |
+| `--team-key` | `string` | Yes |  |
+
 #### `streak contacts get-contacts`
 
 Returns accessible contacts indexed by their requested keys. Missing and inaccessible contacts are omitted.
@@ -190,6 +420,16 @@ Returns accessible contacts indexed by their requested keys. Missing and inacces
 | Flag | Type | Required | Description |
 |------|------|----------|-------------|
 | `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
+
+#### `streak contacts list-contact-fields`
+
+Returns the team's custom contact field definitions, indexed by field key.
+
+`GET /v2/teams/{teamKey}/contacts/fields`
+
+| Flag | Type | Required | Description |
+|------|------|----------|-------------|
+| `--team-key` | `string` | Yes |  |
 
 #### `streak contacts list-contacts`
 
@@ -201,7 +441,7 @@ Lists contacts in stable order. Pass the returned cursor to continue; keep the s
 |------|------|----------|-------------|
 | `--team-key` | `string` | Yes | Key of the team. |
 | `--after` | `integer (int64)` | No | Include contacts last saved at or after this epoch-seconds timestamp. |
-| `--cursor` | `string` | No | Cursor returned by the previous response. Omit or leave blank to start from the beginning. |
+| `--cursor` | `string` | No | Cursor returned by the previous response. Omit or leave empty to start from the beginning. |
 | `--limit` | `integer (int32)` | No | Maximum number of results to return. Defaults to 100. Values above 1000 are capped. |
 
 #### `streak contacts update-contact`
@@ -213,6 +453,31 @@ Applies supplied changes. Null or omitted fields remain unchanged.
 | Flag | Type | Required | Description |
 |------|------|----------|-------------|
 | `--contact-key` | `string` | Yes | Key of the contact. |
+| `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
+
+#### `streak contacts update-contact-field`
+
+Replaces a custom contact field definition. Omitted optional properties are cleared.
+
+`POST /v2/teams/{teamKey}/contacts/fields/{fieldKey}`
+
+| Flag | Type | Required | Description |
+|------|------|----------|-------------|
+| `--field-key` | `string` | Yes |  |
+| `--team-key` | `string` | Yes |  |
+| `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
+
+#### `streak contacts update-contact-field-value`
+
+Sets one custom text field value on a contact. An empty string clears its text.
+
+`POST /v2/teams/{teamKey}/contacts/{contactKey}/fields/{fieldKey}`
+
+| Flag | Type | Required | Description |
+|------|------|----------|-------------|
+| `--contact-key` | `string` | Yes |  |
+| `--field-key` | `string` | Yes |  |
+| `--team-key` | `string` | Yes |  |
 | `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
 
 ---
@@ -289,6 +554,17 @@ Creates an organization in a team. Available enrichment data may fill missing de
 | `--get-if-existing` | `boolean` | No | Return an existing organization matching a supplied domain instead of creating another organization. The supplied values are not merged into the existing organization. |
 | `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
 
+#### `streak organizations create-organization-field`
+
+Creates a custom organization field for a team and assigns its field key.
+
+`POST /v2/teams/{teamKey}/organizations/fields`
+
+| Flag | Type | Required | Description |
+|------|------|----------|-------------|
+| `--team-key` | `string` | Yes |  |
+| `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
+
 #### `streak organizations delete-organization`
 
 Deletes an organization and schedules removal of its relationships and box links.
@@ -298,6 +574,17 @@ Deletes an organization and schedules removal of its relationships and box links
 | Flag | Type | Required | Description |
 |------|------|----------|-------------|
 | `--organization-key` | `string` | Yes | Key of the organization. |
+
+#### `streak organizations delete-organization-field`
+
+Deletes a custom organization field definition and schedules its stored values for removal.
+
+`DELETE /v2/teams/{teamKey}/organizations/fields/{fieldKey}`
+
+| Flag | Type | Required | Description |
+|------|------|----------|-------------|
+| `--field-key` | `string` | Yes |  |
+| `--team-key` | `string` | Yes |  |
 
 #### `streak organizations get-organization`
 
@@ -309,6 +596,17 @@ Returns an organization accessible to the current user, including custom fields 
 |------|------|----------|-------------|
 | `--organization-key` | `string` | Yes | Key of the organization. |
 
+#### `streak organizations get-organization-field`
+
+Returns one custom organization field definition for a team.
+
+`GET /v2/teams/{teamKey}/organizations/fields/{fieldKey}`
+
+| Flag | Type | Required | Description |
+|------|------|----------|-------------|
+| `--field-key` | `string` | Yes |  |
+| `--team-key` | `string` | Yes |  |
+
 #### `streak organizations get-organizations`
 
 Returns organizations keyed by their organization keys. Missing and inaccessible organizations are omitted.
@@ -319,6 +617,16 @@ Returns organizations keyed by their organization keys. Missing and inaccessible
 |------|------|----------|-------------|
 | `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
 
+#### `streak organizations list-organization-fields`
+
+Returns the team's custom organization field definitions, indexed by field key.
+
+`GET /v2/teams/{teamKey}/organizations/fields`
+
+| Flag | Type | Required | Description |
+|------|------|----------|-------------|
+| `--team-key` | `string` | Yes |  |
+
 #### `streak organizations list-organizations`
 
 Returns organizations in a team, ordered by key. Pass the returned cursor to retrieve the next page.
@@ -328,7 +636,7 @@ Returns organizations in a team, ordered by key. Pass the returned cursor to ret
 | Flag | Type | Required | Description |
 |------|------|----------|-------------|
 | `--team-key` | `string` | Yes | Key of the team. |
-| `--cursor` | `string` | No | Cursor returned by the previous response. Omit or leave blank to start from the beginning. |
+| `--cursor` | `string` | No | Cursor returned by the previous response. Omit or leave empty to start from the beginning. |
 | `--limit` | `integer (int32)` | No | Maximum number of results to return. Defaults to 100. Values above 1000 are capped. |
 
 #### `streak organizations update-organization`
@@ -340,6 +648,31 @@ Updates an organization. Omitted and null properties are unchanged. Supplied lis
 | Flag | Type | Required | Description |
 |------|------|----------|-------------|
 | `--organization-key` | `string` | Yes | Key of the organization. |
+| `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
+
+#### `streak organizations update-organization-field`
+
+Replaces a custom organization field definition. Omitted optional properties are cleared.
+
+`POST /v2/teams/{teamKey}/organizations/fields/{fieldKey}`
+
+| Flag | Type | Required | Description |
+|------|------|----------|-------------|
+| `--field-key` | `string` | Yes |  |
+| `--team-key` | `string` | Yes |  |
+| `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
+
+#### `streak organizations update-organization-field-value`
+
+Sets one custom text field value on an organization. An empty string clears its text.
+
+`POST /v2/teams/{teamKey}/organizations/{organizationKey}/fields/{fieldKey}`
+
+| Flag | Type | Required | Description |
+|------|------|----------|-------------|
+| `--field-key` | `string` | Yes |  |
+| `--organization-key` | `string` | Yes |  |
+| `--team-key` | `string` | Yes |  |
 | `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
 
 ---
@@ -535,6 +868,75 @@ Searches visible boxes, contacts, and organizations by query, or visible boxes b
 
 ---
 
+### `streak snippets`
+
+#### `streak snippets create-snippet`
+
+Creates a personal snippet, or shares it with the specified pipeline.
+
+`POST /v2/snippets`
+
+| Flag | Type | Required | Description |
+|------|------|----------|-------------|
+| `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
+
+#### `streak snippets delete-snippet`
+
+Deletes a snippet the user has permission to update.
+
+`DELETE /v2/snippets/{snippetKey}`
+
+| Flag | Type | Required | Description |
+|------|------|----------|-------------|
+| `--snippet-key` | `string` | Yes |  |
+
+#### `streak snippets get-snippet`
+
+Returns a personal or shared snippet the user can access.
+
+`GET /v2/snippets/{snippetKey}`
+
+| Flag | Type | Required | Description |
+|------|------|----------|-------------|
+| `--snippet-key` | `string` | Yes |  |
+
+#### `streak snippets list-pipeline-snippets`
+
+Lists snippets shared with a pipeline, newest first. Omit limit to return all results.
+
+`GET /v2/pipelines/{pipelineKey}/snippets`
+
+| Flag | Type | Required | Description |
+|------|------|----------|-------------|
+| `--pipeline-key` | `string` | Yes |  |
+| `--limit` | `integer (int32)` | No | Number of items to return. |
+| `--page` | `integer (int32)` | No | Zero-based page number |
+
+#### `streak snippets list-snippets`
+
+Lists accessible personal and shared snippets, newest first. Query searches names and shortcuts ignoring case. Omit limit to return all results.
+
+`GET /v2/snippets`
+
+| Flag | Type | Required | Description |
+|------|------|----------|-------------|
+| `--query` | `string,null` | No | Text to find in snippet names or shortcuts. |
+| `--limit` | `integer (int32)` | No | Number of items to return. |
+| `--page` | `integer (int32)` | No | Zero-based page number |
+
+#### `streak snippets update-snippet`
+
+Updates the supplied fields, leaving omitted or null fields unchanged. The body format stays unchanged. Changing sharing can change the snippet key; use the key in the response.
+
+`POST /v2/snippets/{snippetKey}`
+
+| Flag | Type | Required | Description |
+|------|------|----------|-------------|
+| `--snippet-key` | `string` | Yes |  |
+| `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
+
+---
+
 ### `streak tasks`
 
 #### `streak tasks create-task`
@@ -672,6 +1074,12 @@ Returns information about a specific user by their key
 |------|------|----------|-------------|
 | `--user-key` | `string` | Yes |  |
 
+#### `streak users get-user-settings`
+
+Returns the authenticated user's settings.
+
+`GET /v2/users/me/settings`
+
 #### `streak users get-users-on-team`
 
 Returns all the users on a single team including archived users, payer only users, agents, owners and regular members.
@@ -691,6 +1099,107 @@ Updates a specific user by their key
 | Flag | Type | Required | Description |
 |------|------|----------|-------------|
 | `--user-key` | `string` | Yes |  |
+| `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
+
+#### `streak users update-user-settings`
+
+Updates the supplied settings fields. Omitted fields remain unchanged. Specifying an individual field as null resets it to its default value.
+
+`POST /v2/users/me/settings`
+
+| Flag | Type | Required | Description |
+|------|------|----------|-------------|
+| `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
+
+---
+
+### `streak webhooks`
+
+#### `streak webhooks create-web-hook`
+
+Subscribes to an event for one pipeline or team.
+
+`POST /v2/webhooks`
+
+| Flag | Type | Required | Description |
+|------|------|----------|-------------|
+| `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
+
+#### `streak webhooks create-web-hook-for-pipeline`
+
+Subscribes to a pipeline event. A body scope that conflicts with the URL returns 400.
+
+`POST /v2/pipelines/{pipelineKey}/webhooks`
+
+| Flag | Type | Required | Description |
+|------|------|----------|-------------|
+| `--pipeline-key` | `string` | Yes |  |
+| `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
+
+#### `streak webhooks create-web-hook-for-team`
+
+Subscribes to a contact or organization event. A body scope that conflicts with the URL returns 400.
+
+`POST /v2/teams/{teamKey}/webhooks`
+
+| Flag | Type | Required | Description |
+|------|------|----------|-------------|
+| `--team-key` | `string` | Yes |  |
+| `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
+
+#### `streak webhooks delete-web-hook`
+
+Deletes an accessible webhook subscription. A missing subscription returns 404.
+
+`DELETE /v2/webhooks/{webHookKey}`
+
+| Flag | Type | Required | Description |
+|------|------|----------|-------------|
+| `--web-hook-key` | `string` | Yes |  |
+
+#### `streak webhooks get-web-hook`
+
+Returns a subscription created by the authenticated user, subject to its team or pipeline permissions.
+
+`GET /v2/webhooks/{webHookKey}`
+
+| Flag | Type | Required | Description |
+|------|------|----------|-------------|
+| `--web-hook-key` | `string` | Yes |  |
+
+#### `streak webhooks get-web-hooks-for-pipeline`
+
+Lists accessible subscriptions, newest first.
+
+`GET /v2/pipelines/{pipelineKey}/webhooks`
+
+| Flag | Type | Required | Description |
+|------|------|----------|-------------|
+| `--pipeline-key` | `string` | Yes |  |
+| `--limit` | `integer (int32)` | No | Number of items to return. |
+| `--page` | `integer (int32)` | No | Zero-based page number |
+
+#### `streak webhooks get-web-hooks-for-team`
+
+Lists accessible subscriptions, newest first. Omit limit to return all results.
+
+`GET /v2/teams/{teamKey}/webhooks`
+
+| Flag | Type | Required | Description |
+|------|------|----------|-------------|
+| `--team-key` | `string` | Yes |  |
+| `--limit` | `integer (int32)` | No | Number of items to return. |
+| `--page` | `integer (int32)` | No | Zero-based page number |
+
+#### `streak webhooks update-web-hook`
+
+Updates the destination, token or event. Omitted and null fields remain unchanged; the scope cannot change.
+
+`POST /v2/webhooks/{webHookKey}`
+
+| Flag | Type | Required | Description |
+|------|------|----------|-------------|
+| `--web-hook-key` | `string` | Yes |  |
 | `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
 
 ---

@@ -34,15 +34,15 @@ use streak_sdk::api::*;
 
 pub fn register(app: CliApp) -> CliApp {
     let app = app.command(
-        clap::Command::new("get-box-markdown")
-            .about("Get box markdown")
+        clap::Command::new("get-box")
+            .about("Get box")
             .arg(clap::Arg::new("boxKey").required(true))
         ,
         |matches, ctx| {
             let box_key = matches.get_one::<String>("boxKey").unwrap();
             let client = super::sdk::client(ctx);
             let result = super::sdk::block_on(
-                client.boxes.get_box_markdown(box_key),
+                client.boxes.get_box(box_key),
             )?;
             println!("{}", serde_json::to_string_pretty(&result).unwrap());
             Ok(())
@@ -55,7 +55,7 @@ pub fn register(app: CliApp) -> CliApp {
 Then build and test:
 ```bash
 cargo build
-streak get-box-markdown <boxKey>
+streak get-box <boxKey>
 ```
 
 ### 2. Available SDK Clients
@@ -74,7 +74,9 @@ with the following sub-clients:
 | `client.tasks` | `streak_sdk::api::TasksClient` | tasks operations |
 | `client.contacts` | `streak_sdk::api::ContactsClient` | contacts operations |
 | `client.organizations` | `streak_sdk::api::OrganizationsClient` | organizations operations |
+| `client.snippets` | `streak_sdk::api::SnippetsClient` | snippets operations |
 | `client.pipeline_stages` | `streak_sdk::api::PipelineStagesClient` | pipeline_stages operations |
+| `client.webhooks` | `streak_sdk::api::WebhooksClient` | webhooks operations |
 | `client.teams` | `streak_sdk::api::TeamsClient` | teams operations |
 
 ### 3. Key Patterns
