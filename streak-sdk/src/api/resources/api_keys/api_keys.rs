@@ -40,7 +40,7 @@ impl ApiKeysClient {
     ///     client
     ///         .api_keys
     ///         .get_api_keys(
-    ///             &GetAPIKeysQueryRequest {
+    ///             &GetApiKeysQueryRequest {
     ///                 ..Default::default()
     ///             },
     ///             None,
@@ -92,7 +92,7 @@ impl ApiKeysClient {
     ///     client
     ///         .api_keys
     ///         .create_api_key(
-    ///             &CreateAPIKeyQueryRequest {
+    ///             &CreateApiKeyQueryRequest {
     ///                 ..Default::default()
     ///             },
     ///             None,

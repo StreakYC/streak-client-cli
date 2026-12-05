@@ -61,6 +61,53 @@ fn apply_global_help_heading_built(cmd: clap::Command) -> clap::Command {
     apply_required_usage(cmd).mut_subcommands(apply_global_help_heading_built)
 }
 
+/// Hide the [`HELP_HEADING_GLOBAL`] section from `--help` below the root and
+/// end each such page with a pointer to `<app_name> --help` instead.
+///
+/// Clap copies every global flag into every subcommand, so without this each
+/// level repeats the same block the root already shows. Run on a built tree
+/// only to render help: hidden flags still parse, but `--schema` and
+/// completions read `is_hide_set`, so they must see the unmodified tree.
+pub fn hide_global_help_below_root(cmd: clap::Command, app_name: &str) -> clap::Command {
+    cmd.mut_subcommands(|sub| hide_global_help_in_subtree(sub, app_name))
+}
+
+fn hide_global_help_in_subtree(cmd: clap::Command, app_name: &str) -> clap::Command {
+    let visible_global = |arg: &clap::Arg| {
+        arg.get_help_heading() == Some(HELP_HEADING_GLOBAL) && !arg.is_hide_set()
+    };
+    let has_global = cmd.get_arguments().any(visible_global);
+    let examples: Vec<String> = ["format", "query", "dry-run", "profile"]
+        .iter()
+        .filter_map(|id| cmd.get_arguments().find(|a| a.get_id() == *id))
+        .filter(|a| visible_global(a))
+        .filter_map(|a| a.get_long().map(|long| format!("--{long}")))
+        .collect();
+    let mut cmd = cmd.mut_args(|arg| {
+        if arg.get_help_heading() == Some(HELP_HEADING_GLOBAL) {
+            arg.hide(true)
+        } else {
+            arg
+        }
+    });
+    if has_global {
+        let footer = if examples.is_empty() {
+            format!("Global options: see `{app_name} --help`.")
+        } else {
+            format!(
+                "Global options ({}, ...): see `{app_name} --help`.",
+                examples.join(", ")
+            )
+        };
+        let after_help = match cmd.get_after_help() {
+            Some(existing) => format!("{existing}\n\n{footer}"),
+            None => footer,
+        };
+        cmd = cmd.after_help(after_help);
+    }
+    cmd.mut_subcommands(|sub| hide_global_help_in_subtree(sub, app_name))
+}
+
 /// Spell out the flags filed under [`HELP_HEADING_REQUIRED`] in the usage
 /// line — `cli pets create [OPTIONS] --name <NAME> --species <SPECIES>` —
 /// the way clap would if they were clap-required. They are deliberately
@@ -95,20 +142,6 @@ fn apply_required_usage(mut cmd: clap::Command) -> clap::Command {
 /// True for `--version`, `-V`, or the bare `version` subcommand.
 pub fn is_version_flag(arg: &str) -> bool {
     matches!(arg, "--version" | "-V" | "version")
-}
-
-/// [`resolve_base_url_override`] without an `ArgMatches`.
-///
-/// For callers outside clap dispatch — `Binding::invoke_operation` — where
-/// there is no `--base-url` flag to read. Consults the selected profile and
-/// the env var, in the same order.
-pub fn resolve_base_url_override_for(app_name: &str) -> Result<Option<String>, CliError> {
-    let env_var_name = format!("{}_BASE_URL", app_name.to_uppercase().replace('-', "_"));
-    let from_env = std::env::var(env_var_name).ok();
-    if crate::profiles::outranks_env() {
-        return Ok(crate::profiles::base_url().or(from_env));
-    }
-    Ok(from_env.or_else(crate::profiles::base_url))
 }
 
 /// Resolve the API base URL override from the `--base-url` flag, the
@@ -180,6 +213,31 @@ pub fn wants_schema(args: &[String]) -> bool {
 /// must keep showing help.
 pub fn wants_help(args: &[String]) -> bool {
     args.iter().any(|a| a == "--help" || a == "-h")
+}
+
+/// `--spec` help text, shared by `--help` and `--schema`.
+pub const SPEC_FLAG_HELP: &str =
+    "Print the OpenAPI spec this CLI was built from, with its customizations applied, to stdout";
+
+/// `--spec-raw` help text, shared by `--help` and `--schema`.
+pub const SPEC_RAW_FLAG_HELP: &str =
+    "Print the original OpenAPI spec file(s) bundled in this CLI, unmodified, to stdout";
+
+/// `--no-extract` help text, shared by `--help` and `--schema`.
+pub const NO_EXTRACT_FLAG_HELP: &str =
+    "Print the full response body instead of only the part this command returns by default";
+
+/// `--no-retry` help text, shared by `--help` and `--schema`.
+pub const NO_RETRY_FLAG_HELP: &str =
+    "Disable automatic retries for this command, including retries on network errors";
+
+/// `--retries` help text for an operation command.
+pub fn retries_flag_help(cli_name: &str) -> String {
+    format!(
+        "Retry a failed request up to N more times, overriding this command's default retries. \
+         0 is the same as --no-retry. Falls back to {}_RETRIES, then the active profile.",
+        crate::text::env_var_prefix(cli_name)
+    )
 }
 
 /// True when raw args contain the `--spec` flag.
@@ -385,6 +443,44 @@ mod tests {
         assert_eq!(heading("format"), Some(HELP_HEADING_GLOBAL));
         // Clap's real auto `--help` still lands under Global options.
         assert_eq!(heading("help"), Some(HELP_HEADING_GLOBAL));
+    }
+
+    #[test]
+    fn test_hide_global_help_below_root() {
+        let cmd =
+            clap::Command::new("app")
+                .subcommand(clap::Command::new("group").subcommand(
+                    clap::Command::new("list").arg(clap::Arg::new("limit").long("limit")),
+                ))
+                .arg(
+                    clap::Arg::new("format")
+                        .long("format")
+                        .value_name("FORMAT")
+                        .global(true),
+                );
+        let cmd = hide_global_help_below_root(apply_global_help_heading(cmd), "app");
+        let is_hidden = |cmd: &clap::Command, id: &str| {
+            cmd.get_arguments()
+                .find(|a| a.get_id() == id)
+                .unwrap_or_else(|| panic!("{id} missing"))
+                .is_hide_set()
+        };
+        assert!(!is_hidden(&cmd, "format"), "root help keeps Global options");
+        assert!(cmd.get_after_help().is_none());
+
+        let mut group = cmd.find_subcommand("group").expect("group missing").clone();
+        let leaf = group.find_subcommand("list").expect("list missing").clone();
+        for sub in [&group, &leaf] {
+            assert!(is_hidden(sub, "format"));
+            assert!(is_hidden(sub, "help"));
+            assert_eq!(
+                sub.get_after_help().map(|h| h.to_string()).as_deref(),
+                Some("Global options (--format, ...): see `app --help`.")
+            );
+        }
+        assert!(!is_hidden(&leaf, "limit"), "operation flags stay visible");
+        let help = group.render_help().to_string();
+        assert!(!help.contains("Global options:"), "{help}");
     }
 
     #[test]

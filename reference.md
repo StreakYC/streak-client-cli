@@ -25,17 +25,17 @@ Full command reference for `streak`.
 
 #### `streak api-keys create-api-key`
 
-Creates an API key for the current user
+Create API key
 
 `PUT /v1/apikeys`
 
 | Flag | Type | Required | Description |
 |------|------|----------|-------------|
-| `--team-key` | `string,null` | No |  |
+| `--team-key` | `string` | No |  |
 
 #### `streak api-keys delete-api-key`
 
-Deletes an API key by key
+Delete API key
 
 `DELETE /v1/apikeys/{apiKeyKey}`
 
@@ -45,7 +45,7 @@ Deletes an API key by key
 
 #### `streak api-keys get-api-keys`
 
-Lists API keys owned by the current user
+List API keys
 
 `GET /v1/apikeys`
 
@@ -67,7 +67,7 @@ Deletes the supplied boxes and their related records. Duplicate keys and missing
 | Flag | Type | Required | Description |
 |------|------|----------|-------------|
 | `--pipeline-key` | `string` | Yes |  |
-| `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
+| `--json` | `JSON|-` | Yes | Request body as JSON (or `-` to read from stdin) |
 
 #### `streak boxes batch-get-boxes`
 
@@ -78,7 +78,7 @@ Returns boxes for the supplied keys. Missing or inaccessible boxes are omitted. 
 | Flag | Type | Required | Description |
 |------|------|----------|-------------|
 | `--pipeline-key` | `string` | Yes |  |
-| `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
+| `--json` | `JSON|-` | Yes | Request body as JSON (or `-` to read from stdin) |
 
 #### `streak boxes batch-update-boxes`
 
@@ -90,11 +90,11 @@ Updates the supplied boxes in a pipeline. Every box must exist and be editable b
 |------|------|----------|-------------|
 | `--pipeline-key` | `string` | Yes |  |
 | `--override-validator` | `boolean` | No | Override blocking box validation rules when the current user has permission. |
-| `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
+| `--json` | `JSON|-` | Yes | Request body as JSON (or `-` to read from stdin) |
 
 #### `streak boxes create-box`
 
-Creates a box in the specified pipeline
+Create a box
 
 `POST /v2/pipelines/{pipelineKey}/boxes`
 
@@ -102,7 +102,16 @@ Creates a box in the specified pipeline
 |------|------|----------|-------------|
 | `--pipeline-key` | `string` | Yes |  |
 | `--override-validator` | `boolean` | No | Override blocking box validation rules when the current user has permission. |
-| `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
+| `--json` | `JSON|-` | No | Request body as JSON (or `-` to read from stdin) |
+| `--assigned-to-sharing-entries` | `object[]` | No | Users assigned to the box. An empty list removes all assignments. |
+| `--contacts` | `object[]` | No | Contacts linked to the box. An empty list removes all contacts. |
+| `--fields` | `object` | No | Custom field values keyed by field key. Null entries leave fields unchanged. |
+| `--follower-keys` | `string[]` | No | Users following the box. An empty list removes all followers. |
+| `--linked-box-keys` | `string[]` | No | Linked boxes. An empty list removes all links. |
+| `--name` | `string` | Yes | Name of the new box. Must not be empty. |
+| `--notes` | `string` | No | Box notes. An empty string clears the notes. |
+| `--organizations` | `object[]` | No | Organizations linked to the box. An empty list removes all organizations. |
+| `--stage-key` | `string` | No | Stage key in the pipeline. Omit to keep the current or default stage. |
 
 #### `streak boxes delete-box`
 
@@ -144,7 +153,7 @@ Returns the box as one markdown document: an overview, its columns, contacts, or
 | Flag | Type | Required | Description |
 |------|------|----------|-------------|
 | `--box-key` | `string` | Yes |  |
-| `--max-tokens` | `integer,null (int32)` | No | A token cap for the entire document, counted with OpenAI's o200k_base encoding. It covers the box sections first, then uses the remaining tokens for the timeline. A marker shows where entries were left out. If the box does not fit under the cap, a 400 error shows the minimum it needs. Omit the cap to return the full box. |
+| `--max-tokens` | `integer (int32)` | No | A token cap for the entire document, counted with OpenAI's o200k_base encoding. It covers the box sections first, then uses the remaining tokens for the timeline. A marker shows where entries were left out. If the box does not fit under the cap, a 400 error shows the minimum it needs. Omit the cap to return the full box. |
 
 #### `streak boxes get-recent-boxes`
 
@@ -166,7 +175,7 @@ Returns activity visible to the current user. Items are newest first by default.
 |------|------|----------|-------------|
 | `--box-key` | `string` | Yes |  |
 | `--direction` | `Descending | Ascending` | No | Chronological order: Descending (default) or Ascending, case insensitive. |
-| `--filters` | `string,null` | No | JSON array of activity filters: CALL_LOGS, COMMENTS, FILES, EMAILS, HANGOUTS_CHAT, MEETING_NOTES, CALENDAR_EVENTS, NEWSFEED_BOX_CREATION_MOVE, NEWSFEED_BOX_EDIT, AGENT_RUNS. Omit for all supported activity; an empty array returns none. |
+| `--filters` | `string` | No | JSON array of activity filters: CALL_LOGS, COMMENTS, FILES, EMAILS, HANGOUTS_CHAT, MEETING_NOTES, CALENDAR_EVENTS, NEWSFEED_BOX_CREATION_MOVE, NEWSFEED_BOX_EDIT, AGENT_RUNS. Omit for all supported activity; an empty array returns none. |
 | `--next-page` | `string` | No | Opaque continuation token returned as nextPage. It preserves the original limit, direction, start, and filters. Send it without those other parameters. |
 | `--limit` | `integer (int32)` | No | Number of items to return. Default: 100000 |
 
@@ -199,9 +208,9 @@ Returns boxes the current user can read in a pipeline. Omit limit to return all 
 | Flag | Type | Required | Description |
 |------|------|----------|-------------|
 | `--pipeline-key` | `string` | Yes |  |
-| `--assigned-to-key` | `string,null` | No | Only return boxes assigned to this user. Assigned-only access always limits results to the current user. |
+| `--assigned-to-key` | `string` | No | Only return boxes assigned to this user. Assigned-only access always limits results to the current user. |
 | `--sort-by` | `string` | No | Sort order; defaults to creationTimestamp. |
-| `--stage-key` | `string,null` | No | Only return boxes in this stage. |
+| `--stage-key` | `string` | No | Only return boxes in this stage. |
 | `--limit` | `integer (int32)` | No | Number of items to return. Maximum: 1000 |
 | `--page` | `integer (int32)` | No | Zero-based page number |
 
@@ -214,7 +223,7 @@ Returns accessible boxes linked to a contact. Pass the returned cursor to contin
 | Flag | Type | Required | Description |
 |------|------|----------|-------------|
 | `--contact-key` | `string` | Yes |  |
-| `--cursor` | `string,null` | No | Cursor returned by the previous response. Omit or leave empty to start from the beginning. |
+| `--cursor` | `string` | No | Cursor returned by the previous response. Omit or leave empty to start from the beginning. |
 
 #### `streak boxes list-organization-boxes`
 
@@ -225,7 +234,7 @@ Returns accessible boxes linked to an organization. Pass the returned cursor to 
 | Flag | Type | Required | Description |
 |------|------|----------|-------------|
 | `--organization-key` | `string` | Yes |  |
-| `--cursor` | `string,null` | No | Cursor returned by the previous response. Omit or leave empty to start from the beginning. |
+| `--cursor` | `string` | No | Cursor returned by the previous response. Omit or leave empty to start from the beginning. |
 
 #### `streak boxes update-box`
 
@@ -237,7 +246,17 @@ Applies the supplied properties to a box. Omitted or null properties leave value
 |------|------|----------|-------------|
 | `--box-key` | `string` | Yes |  |
 | `--override-validator` | `boolean` | No | Override blocking box validation rules when the current user has permission. |
-| `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
+| `--json` | `JSON|-` | No | Request body as JSON (or `-` to read from stdin) |
+| `--assigned-to-sharing-entries` | `object[]` | No | Users assigned to the box. An empty list removes all assignments. |
+| `--contacts` | `object[]` | No | Contacts linked to the box. An empty list removes all contacts. |
+| `--fields` | `object` | No | Custom field values keyed by field key. Null entries leave fields unchanged. |
+| `--follower-keys` | `string[]` | No | Users following the box. An empty list removes all followers. |
+| `--linked-box-keys` | `string[]` | No | Linked boxes. An empty list removes all links. |
+| `--name` | `string` | No | Box name. Empty or omitted values leave the name unchanged. |
+| `--notes` | `string` | No | Box notes. An empty string clears the notes. |
+| `--organizations` | `object[]` | No | Organizations linked to the box. An empty list removes all organizations. |
+| `--pipeline-key` | `string` | No | Destination pipeline key when moving a box. |
+| `--stage-key` | `string` | No | Stage key in the pipeline. Omit to keep the current or default stage. |
 
 #### `streak boxes update-field`
 
@@ -250,7 +269,8 @@ Sets a custom field value. Omit value or send null to clear the field.
 | `--box-key` | `string` | Yes |  |
 | `--field-key` | `string` | Yes |  |
 | `--override-validator` | `boolean` | No | Override blocking box validation rules when the current user has permission. |
-| `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
+| `--json` | `JSON|-` | No | Request body as JSON (or `-` to read from stdin) |
+| `--value` | `string` | No | Field value. Omit or use null to clear the field. |
 
 #### `streak boxes update-fields`
 
@@ -262,7 +282,7 @@ Sets the supplied custom fields. Null or omitted values clear fields. Date value
 |------|------|----------|-------------|
 | `--box-key` | `string` | Yes |  |
 | `--override-validator` | `boolean` | No | Override blocking box validation rules when the current user has permission. |
-| `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
+| `--json` | `JSON|-` | Yes | Request body as JSON (or `-` to read from stdin) |
 
 ---
 
@@ -270,18 +290,23 @@ Sets the supplied custom fields. Null or omitted values clear fields. Date value
 
 #### `streak comments create-comment`
 
-Creates a comment on a box
+Create comment
 
 `POST /v2/boxes/{boxKey}/comments`
 
 | Flag | Type | Required | Description |
 |------|------|----------|-------------|
 | `--box-key` | `string` | Yes |  |
-| `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
+| `--json` | `JSON|-` | No | Request body as JSON (or `-` to read from stdin) |
+| `--disable-notifications` | `boolean` | No | When true, disables notifications to following and assigned users of the box, only users explicitly @mentioned in this comment are notified. |
+| `--mentions` | `object[]` | No | Mention ranges in the comment text. |
+| `--message` | `string` | Yes | Comment text. |
+| `--parent` | `string` | No | Parent comment key when creating a reply. |
+| `--search-for-at-mentions` | `boolean` | No | Whether to scan the comment text for unstructured @mentions of users display name, first name or email address. |
 
 #### `streak comments delete-comment`
 
-Deletes a comment by key
+Delete comment
 
 `DELETE /v2/comments/{commentKey}`
 
@@ -291,7 +316,7 @@ Deletes a comment by key
 
 #### `streak comments get-comment`
 
-Returns a comment by key
+Get comment
 
 `GET /v2/comments/{commentKey}`
 
@@ -301,7 +326,7 @@ Returns a comment by key
 
 #### `streak comments get-comments`
 
-Lists comments on a box
+List comments
 
 `GET /v2/boxes/{boxKey}/comments`
 
@@ -311,36 +336,40 @@ Lists comments on a box
 
 #### `streak comments react-to-comment`
 
-Adds an emoji reaction to a comment
+React to comment
 
 `POST /v2/comments/{commentKey}/react`
 
 | Flag | Type | Required | Description |
 |------|------|----------|-------------|
 | `--comment-key` | `string` | Yes |  |
-| `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
+| `--json` | `JSON|-` | No | Request body as JSON (or `-` to read from stdin) |
+| `--emoji` | `string` | Yes | Emoji to add or remove as a reaction. |
 
 #### `streak comments unreact-to-comment`
 
-Removes an emoji reaction from a comment
+Remove comment reaction
 
 `POST /v2/comments/{commentKey}/unreact`
 
 | Flag | Type | Required | Description |
 |------|------|----------|-------------|
 | `--comment-key` | `string` | Yes |  |
-| `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
+| `--json` | `JSON|-` | No | Request body as JSON (or `-` to read from stdin) |
+| `--emoji` | `string` | Yes | Emoji to add or remove as a reaction. |
 
 #### `streak comments update-comment`
 
-Updates a comment by key
+Update comment
 
 `POST /v2/comments/{commentKey}`
 
 | Flag | Type | Required | Description |
 |------|------|----------|-------------|
 | `--comment-key` | `string` | Yes |  |
-| `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
+| `--json` | `JSON|-` | No | Request body as JSON (or `-` to read from stdin) |
+| `--mentions` | `object[]` | No | New mention ranges for the comment text. Omit this field to keep existing mentions unchanged. |
+| `--message` | `string` | No | New comment text. Omit this field to keep the existing comment text unchanged. |
 
 ---
 
@@ -355,8 +384,21 @@ Creates a contact from its basic details. Links and custom fields require a subs
 | Flag | Type | Required | Description |
 |------|------|----------|-------------|
 | `--team-key` | `string` | Yes | Key of the team. |
-| `--get-if-existing` | `boolean,null` | No | Return an existing email match instead of creating a contact. When getIfExisting=true, an email match is returned without merging new values. |
-| `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
+| `--get-if-existing` | `boolean` | No | Return an existing email match instead of creating a contact. When getIfExisting=true, an email match is returned without merging new values. |
+| `--json` | `JSON|-` | No | Request body as JSON (or `-` to read from stdin) |
+| `--addresses` | `string[]` | No | Postal addresses for the contact. |
+| `--domains` | `string[]` | No | Website domains associated with the contact. |
+| `--email-addresses` | `string[]` | No | Email addresses for the contact. |
+| `--facebook-handle` | `string` | No | Facebook handle. |
+| `--family-name` | `string` | No | Family name. |
+| `--given-name` | `string` | No | Given name. |
+| `--instagram-handle` | `string` | No | Instagram handle. |
+| `--linkedin-handle` | `string` | No | LinkedIn handle. |
+| `--other` | `string` | No | Additional notes about the contact. |
+| `--phone-numbers` | `string[]` | No | Phone numbers for the contact. |
+| `--photo-url` | `string` | No | URL for the contact's photo. |
+| `--title` | `string` | No | Job title. |
+| `--twitter-handle` | `string` | No | Twitter handle. |
 
 #### `streak contacts create-contact-field`
 
@@ -367,7 +409,14 @@ Creates a custom contact field for a team and assigns its field key.
 | Flag | Type | Required | Description |
 |------|------|----------|-------------|
 | `--team-key` | `string` | Yes |  |
-| `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
+| `--json` | `JSON|-` | No | Request body as JSON (or `-` to read from stdin) |
+| `--default-value` | `string` | No | Default text for the field. Omit to leave the field without a default. |
+| `--dropdown-settings` | `object` | No | Complete dropdown option list, when applicable. |
+| `--dropdown-settings.items` | `object[]` | No | Dropdown options in display order. |
+| `--name` | `string` | Yes | Display name for the field. Leading and trailing spaces are removed. |
+| `--tag-settings` | `object` | No | Complete tag list, when applicable. |
+| `--tag-settings.tags` | `object[]` | No | Tags in display order. |
+| `--type` | `TEXT_INPUT | DROPDOWN | CHECKBOX | DATE | PERSON | FORMULA | TAG | TEAM_CONTACT | TEAM_ORGANIZATION` | Yes | Data type stored by the field. |
 
 #### `streak contacts delete-contact`
 
@@ -392,7 +441,7 @@ Deletes a custom contact field definition and schedules its stored values for re
 
 #### `streak contacts get-contact`
 
-Returns an accessible contact by key.
+Get contact
 
 `GET /v2/contacts/{contactKey}`
 
@@ -402,7 +451,7 @@ Returns an accessible contact by key.
 
 #### `streak contacts get-contact-field`
 
-Returns one custom contact field definition for a team.
+Get contact field
 
 `GET /v2/teams/{teamKey}/contacts/fields/{fieldKey}`
 
@@ -419,7 +468,7 @@ Returns accessible contacts indexed by their requested keys. Missing and inacces
 
 | Flag | Type | Required | Description |
 |------|------|----------|-------------|
-| `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
+| `--json` | `JSON|-` | Yes | Request body as JSON (or `-` to read from stdin) |
 
 #### `streak contacts list-contact-fields`
 
@@ -453,7 +502,23 @@ Applies supplied changes. Null or omitted fields remain unchanged.
 | Flag | Type | Required | Description |
 |------|------|----------|-------------|
 | `--contact-key` | `string` | Yes | Key of the contact. |
-| `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
+| `--json` | `JSON|-` | No | Request body as JSON (or `-` to read from stdin) |
+| `--addresses` | `string[]` | No | Replacement postal addresses. Empty entries are removed. |
+| `--contact-links` | `object[]` | No | Replacement links to contacts; an empty list removes the links. |
+| `--domains` | `string[]` | No | Replacement website domains. |
+| `--email-addresses` | `string[]` | No | Replacement email addresses; a contact must retain an email address or a name. |
+| `--facebook-handle` | `string` | No | Replacement Facebook handle. |
+| `--family-name` | `string` | No | New family name; an empty string clears it if another identifier remains. |
+| `--fields` | `object` | No | Custom-field values to merge by field key. Null entries are ignored; an empty map leaves existing fields unchanged. |
+| `--given-name` | `string` | No | New given name; an empty string clears it if another identifier remains. |
+| `--instagram-handle` | `string` | No | Replacement Instagram handle. |
+| `--linkedin-handle` | `string` | No | Replacement LinkedIn handle. |
+| `--org-links` | `object[]` | No | Replacement links to organizations; an empty list removes the links. |
+| `--other` | `string` | No | New notes; an empty string clears them. |
+| `--phone-numbers` | `string[]` | No | Replacement phone numbers. Empty entries are removed. |
+| `--photo-url` | `string` | No | Replacement photo URL. |
+| `--title` | `string` | No | New job title; an empty string clears it. |
+| `--twitter-handle` | `string` | No | Replacement Twitter handle. |
 
 #### `streak contacts update-contact-field`
 
@@ -465,7 +530,14 @@ Replaces a custom contact field definition. Omitted optional properties are clea
 |------|------|----------|-------------|
 | `--field-key` | `string` | Yes |  |
 | `--team-key` | `string` | Yes |  |
-| `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
+| `--json` | `JSON|-` | No | Request body as JSON (or `-` to read from stdin) |
+| `--default-value` | `string` | No | Default text for the field. Omit to leave the field without a default. |
+| `--dropdown-settings` | `object` | No | Complete dropdown option list, when applicable. |
+| `--dropdown-settings.items` | `object[]` | No | Dropdown options in display order. |
+| `--name` | `string` | Yes | Display name for the field. Leading and trailing spaces are removed. |
+| `--tag-settings` | `object` | No | Complete tag list, when applicable. |
+| `--tag-settings.tags` | `object[]` | No | Tags in display order. |
+| `--type` | `TEXT_INPUT | DROPDOWN | CHECKBOX | DATE | PERSON | FORMULA | TAG | TEAM_CONTACT | TEAM_ORGANIZATION` | Yes | Data type stored by the field. |
 
 #### `streak contacts update-contact-field-value`
 
@@ -478,7 +550,8 @@ Sets one custom text field value on a contact. An empty string clears its text.
 | `--contact-key` | `string` | Yes |  |
 | `--field-key` | `string` | Yes |  |
 | `--team-key` | `string` | Yes |  |
-| `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
+| `--json` | `JSON|-` | No | Request body as JSON (or `-` to read from stdin) |
+| `--value` | `string` | Yes | Text to store. Use an empty string to clear the text. |
 
 ---
 
@@ -486,18 +559,24 @@ Sets one custom text field value on a contact. An empty string clears its text.
 
 #### `streak meetings create-meeting`
 
-Creates a meeting or call log on a box
+Create meeting
 
 `POST /v2/boxes/{boxKey}/meetings`
 
 | Flag | Type | Required | Description |
 |------|------|----------|-------------|
 | `--box-key` | `string` | Yes |  |
-| `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
+| `--json` | `JSON|-` | No | Request body as JSON (or `-` to read from stdin) |
+| `--duration` | `integer (int64)` | No | Meeting duration in milliseconds. |
+| `--is-draft` | `boolean` | No | Whether this meeting is a draft. |
+| `--meeting-type` | `CALL_LOG | MEETING_NOTES` | Yes | Meeting type. |
+| `--notes` | `string` | No | Meeting notes. |
+| `--start-timestamp` | `integer (int64)` | Yes | Meeting start timestamp, in epoch milliseconds. |
+| `--task-keys` | `string[]` | No | Task keys associated with this meeting. |
 
 #### `streak meetings delete-meeting`
 
-Deletes a meeting or call log by key
+Delete meeting
 
 `DELETE /v2/meetings/{meetingKey}`
 
@@ -507,7 +586,7 @@ Deletes a meeting or call log by key
 
 #### `streak meetings get-meeting`
 
-Returns a meeting or call log by key
+Get meeting
 
 `GET /v2/meetings/{meetingKey}`
 
@@ -517,7 +596,7 @@ Returns a meeting or call log by key
 
 #### `streak meetings get-meetings`
 
-Lists meetings and call logs on a box
+List meetings
 
 `GET /v2/boxes/{boxKey}/meetings`
 
@@ -529,14 +608,20 @@ Lists meetings and call logs on a box
 
 #### `streak meetings update-meeting`
 
-Updates a meeting or call log by key
+Update meeting
 
 `POST /v2/meetings/{meetingKey}`
 
 | Flag | Type | Required | Description |
 |------|------|----------|-------------|
 | `--meeting-key` | `string` | Yes |  |
-| `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
+| `--json` | `JSON|-` | No | Request body as JSON (or `-` to read from stdin) |
+| `--duration` | `integer (int64)` | No | New meeting duration in milliseconds. Omit this field to keep the existing duration unchanged. |
+| `--is-draft` | `boolean` | No | Whether to publish a draft meeting. Omit this field to keep the existing draft state unchanged. |
+| `--meeting-type` | `string` | No | New meeting type. Omit this field to keep the existing meeting type unchanged. |
+| `--notes` | `string` | No | New meeting notes. Omit this field to keep the existing notes unchanged. |
+| `--start-timestamp` | `integer (int64)` | No | New meeting start timestamp, in epoch milliseconds. Omit this field to keep the existing start time unchanged. |
+| `--task-keys` | `string[]` | No | Replacement task keys associated with this meeting. Omit this field to keep existing task keys unchanged. |
 
 ---
 
@@ -552,7 +637,19 @@ Creates an organization in a team. Available enrichment data may fill missing de
 |------|------|----------|-------------|
 | `--team-key` | `string` | Yes | Key of the team. |
 | `--get-if-existing` | `boolean` | No | Return an existing organization matching a supplied domain instead of creating another organization. The supplied values are not merged into the existing organization. |
-| `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
+| `--json` | `JSON|-` | No | Request body as JSON (or `-` to read from stdin) |
+| `--addresses` | `string[]` | No | Postal addresses for the organization. |
+| `--domains` | `string[]` | No | Website domains for the organization, with the primary domain first. |
+| `--employee-count` | `string` | No | Company size as text, which can include an employee-count range. |
+| `--facebook-handle` | `string` | No | Facebook profile handle or URL. |
+| `--industry` | `string` | No | Industry of the organization. |
+| `--instagram-handle` | `string` | No | Instagram profile handle or URL. |
+| `--linkedin-handle` | `string` | No | LinkedIn profile handle or URL. |
+| `--logo-u-r-l` | `string` | No | URL of the organization's logo. |
+| `--name` | `string` | No | Organization name. |
+| `--other` | `string` | No | Freeform notes about the organization. |
+| `--phone-numbers` | `string[]` | No | Phone numbers for the organization. |
+| `--twitter-handle` | `string` | No | Twitter profile handle or URL. |
 
 #### `streak organizations create-organization-field`
 
@@ -563,7 +660,14 @@ Creates a custom organization field for a team and assigns its field key.
 | Flag | Type | Required | Description |
 |------|------|----------|-------------|
 | `--team-key` | `string` | Yes |  |
-| `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
+| `--json` | `JSON|-` | No | Request body as JSON (or `-` to read from stdin) |
+| `--default-value` | `string` | No | Default text for the field. Omit to leave the field without a default. |
+| `--dropdown-settings` | `object` | No | Complete dropdown option list, when applicable. |
+| `--dropdown-settings.items` | `object[]` | No | Dropdown options in display order. |
+| `--name` | `string` | Yes | Display name for the field. Leading and trailing spaces are removed. |
+| `--tag-settings` | `object` | No | Complete tag list, when applicable. |
+| `--tag-settings.tags` | `object[]` | No | Tags in display order. |
+| `--type` | `TEXT_INPUT | DROPDOWN | CHECKBOX | DATE | PERSON | FORMULA | TAG | TEAM_CONTACT | TEAM_ORGANIZATION` | Yes | Data type stored by the field. |
 
 #### `streak organizations delete-organization`
 
@@ -598,7 +702,7 @@ Returns an organization accessible to the current user, including custom fields 
 
 #### `streak organizations get-organization-field`
 
-Returns one custom organization field definition for a team.
+Get organization field
 
 `GET /v2/teams/{teamKey}/organizations/fields/{fieldKey}`
 
@@ -615,7 +719,7 @@ Returns organizations keyed by their organization keys. Missing and inaccessible
 
 | Flag | Type | Required | Description |
 |------|------|----------|-------------|
-| `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
+| `--json` | `JSON|-` | Yes | Request body as JSON (or `-` to read from stdin) |
 
 #### `streak organizations list-organization-fields`
 
@@ -648,7 +752,22 @@ Updates an organization. Omitted and null properties are unchanged. Supplied lis
 | Flag | Type | Required | Description |
 |------|------|----------|-------------|
 | `--organization-key` | `string` | Yes | Key of the organization. |
-| `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
+| `--json` | `JSON|-` | No | Request body as JSON (or `-` to read from stdin) |
+| `--addresses` | `string[]` | No | Replacement postal addresses. An empty list clears existing addresses. |
+| `--contact-links` | `object[]` | No | Replacement contact relationships. An empty list removes existing relationships. |
+| `--domains` | `string[]` | No | Replacement domains, with the primary domain first. An empty list clears domains if a name remains. |
+| `--employee-count` | `string` | No | Replacement company size as text, including employee-count ranges. |
+| `--facebook-handle` | `string` | No | Replacement Facebook profile handle or URL. |
+| `--fields` | `object` | No | Custom field values to change, keyed by field ID. Omitted keys and null values are unchanged; an empty object makes no changes. |
+| `--industry` | `string` | No | Replacement industry. |
+| `--instagram-handle` | `string` | No | Replacement Instagram profile handle or URL. |
+| `--linkedin-handle` | `string` | No | Replacement LinkedIn profile handle or URL. |
+| `--logo-u-r-l` | `string` | No | Replacement organization logo URL. |
+| `--name` | `string` | No | Replacement organization name. A name or domain must remain after the update. |
+| `--org-links` | `object[]` | No | Replacement organization relationships. An empty list removes existing relationships. |
+| `--other` | `string` | No | Replacement notes. An empty string clears the notes. |
+| `--phone-numbers` | `string[]` | No | Replacement phone numbers. An empty list clears existing phone numbers. |
+| `--twitter-handle` | `string` | No | Replacement Twitter profile handle or URL. |
 
 #### `streak organizations update-organization-field`
 
@@ -660,7 +779,14 @@ Replaces a custom organization field definition. Omitted optional properties are
 |------|------|----------|-------------|
 | `--field-key` | `string` | Yes |  |
 | `--team-key` | `string` | Yes |  |
-| `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
+| `--json` | `JSON|-` | No | Request body as JSON (or `-` to read from stdin) |
+| `--default-value` | `string` | No | Default text for the field. Omit to leave the field without a default. |
+| `--dropdown-settings` | `object` | No | Complete dropdown option list, when applicable. |
+| `--dropdown-settings.items` | `object[]` | No | Dropdown options in display order. |
+| `--name` | `string` | Yes | Display name for the field. Leading and trailing spaces are removed. |
+| `--tag-settings` | `object` | No | Complete tag list, when applicable. |
+| `--tag-settings.tags` | `object[]` | No | Tags in display order. |
+| `--type` | `TEXT_INPUT | DROPDOWN | CHECKBOX | DATE | PERSON | FORMULA | TAG | TEAM_CONTACT | TEAM_ORGANIZATION` | Yes | Data type stored by the field. |
 
 #### `streak organizations update-organization-field-value`
 
@@ -673,7 +799,8 @@ Sets one custom text field value on an organization. An empty string clears its 
 | `--field-key` | `string` | Yes |  |
 | `--organization-key` | `string` | Yes |  |
 | `--team-key` | `string` | Yes |  |
-| `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
+| `--json` | `JSON|-` | No | Request body as JSON (or `-` to read from stdin) |
+| `--value` | `string` | Yes | Text to store. Use an empty string to clear the text. |
 
 ---
 
@@ -688,7 +815,11 @@ Creates a stage at the end of the pipeline's stage order.
 | Flag | Type | Required | Description |
 |------|------|----------|-------------|
 | `--pipeline-key` | `string` | Yes |  |
-| `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
+| `--json` | `JSON|-` | No | Request body as JSON (or `-` to read from stdin) |
+| `--color` | `object` | No | Custom stage colors. Omit or set to null to use the pipeline theme. |
+| `--color.background-color` | `string` | No | Background color as a CSS color string. |
+| `--color.foreground-color` | `string` | No | Foreground color as a CSS color string. |
+| `--name` | `string` | Yes | Nonempty name of the new stage. |
 
 #### `streak pipeline-stages delete-stage`
 
@@ -703,7 +834,7 @@ Deletes an empty stage. The final stage in a pipeline cannot be deleted.
 
 #### `streak pipeline-stages get-stage`
 
-Returns a stage in a pipeline.
+Get stage
 
 `GET /v2/pipelines/{pipelineKey}/stages/{stageKey}`
 
@@ -714,7 +845,7 @@ Returns a stage in a pipeline.
 
 #### `streak pipeline-stages list-stages`
 
-Returns the pipeline's stages keyed by stage key.
+List stages
 
 `GET /v2/pipelines/{pipelineKey}/stages`
 
@@ -724,7 +855,7 @@ Returns the pipeline's stages keyed by stage key.
 
 #### `streak pipeline-stages update-stage`
 
-Updates the supplied stage name or colors.
+Update stage
 
 `POST /v2/pipelines/{pipelineKey}/stages/{stageKey}`
 
@@ -732,7 +863,11 @@ Updates the supplied stage name or colors.
 |------|------|----------|-------------|
 | `--pipeline-key` | `string` | Yes |  |
 | `--stage-key` | `string` | Yes |  |
-| `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
+| `--json` | `JSON|-` | No | Request body as JSON (or `-` to read from stdin) |
+| `--color` | `object` | No | Custom stage colors. Set both foregroundColor and backgroundColor to empty strings to reset to the pipeline theme. |
+| `--color.background-color` | `string` | No | Background color as a CSS color string. |
+| `--color.foreground-color` | `string` | No | Foreground color as a CSS color string. |
+| `--name` | `string` | No | Nonempty new stage name. |
 
 ---
 
@@ -740,24 +875,36 @@ Updates the supplied stage name or colors.
 
 #### `streak pipelines create-field`
 
-Creates a custom field in a pipeline.
+Create pipeline field
 
 `POST /v2/pipelines/{pipelineKey}/fields`
 
 | Flag | Type | Required | Description |
 |------|------|----------|-------------|
 | `--pipeline-key` | `string` | Yes |  |
-| `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
+| `--json` | `JSON|-` | No | Request body as JSON (or `-` to read from stdin) |
+| `--default-value` | `string` | No | Initial default value. Currently only used for formula fields. |
+| `--name` | `string` | Yes | Field name. |
+| `--type` | `TEXT_INPUT | DROPDOWN | CHECKBOX | DATE | PERSON | FORMULA | TAG | TEAM_CONTACT | TEAM_ORGANIZATION` | Yes | Field data type. |
 
 #### `streak pipelines create-pipeline`
 
-Creates a basic pipeline.
+Create pipeline
 
 `POST /v2/pipelines`
 
 | Flag | Type | Required | Description |
 |------|------|----------|-------------|
-| `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
+| `--json` | `JSON|-` | No | Request body as JSON (or `-` to read from stdin) |
+| `--default-permission-set-name` | `string` | No | Default permission set for users without an explicit assignment. |
+| `--description` | `string` | No | Pipeline description. |
+| `--fields` | `object[]` | No | Fields to create in the pipeline. |
+| `--icon` | `string` | No | Pipeline icon name. |
+| `--name` | `string` | Yes | Pipeline name. |
+| `--sharing-restricted-to-team` | `boolean` | No | Whether sharing is restricted to members of the owning team. |
+| `--stages` | `string[]` | Yes | Stage names in display order. |
+| `--team-key` | `string` | Yes | Key for the team that will own the pipeline. |
+| `--template-type` | `string` | No | Template identifier associated with the pipeline. |
 
 #### `streak pipelines delete-field`
 
@@ -772,7 +919,7 @@ Deletes a custom field and clears the value from all the pipeline's boxes.
 
 #### `streak pipelines delete-pipeline`
 
-Deletes an empty pipeline.
+Delete pipeline
 
 `DELETE /v2/pipelines/{pipelineKey}`
 
@@ -782,7 +929,7 @@ Deletes an empty pipeline.
 
 #### `streak pipelines get-field`
 
-Returns a field by its key within a pipeline.
+Get pipeline field
 
 `GET /v1/pipelines/{pipelineKey}/fields/{fieldKey}`
 
@@ -793,7 +940,7 @@ Returns a field by its key within a pipeline.
 
 #### `streak pipelines get-pipeline`
 
-Returns a pipeline by key.
+Get pipeline
 
 `GET /v2/pipelines/{pipelineKey}`
 
@@ -803,7 +950,7 @@ Returns a pipeline by key.
 
 #### `streak pipelines list-fields`
 
-Returns the fields in a pipeline in their stored order.
+List pipeline fields
 
 `GET /v1/pipelines/{pipelineKey}/fields`
 
@@ -813,13 +960,13 @@ Returns the fields in a pipeline in their stored order.
 
 #### `streak pipelines list-pipelines`
 
-Lists pipelines accessible to the current user.
+List pipelines
 
 `GET /v2/pipelines`
 
 | Flag | Type | Required | Description |
 |------|------|----------|-------------|
-| `--sort-by` | `string,null` | No |  |
+| `--sort-by` | `string` | No |  |
 | `--limit` | `integer (int32)` | No | Number of items to return. |
 | `--page` | `integer (int32)` | No | Zero-based page number |
 
@@ -834,7 +981,16 @@ Updates a field's name, default value, options, or AI settings.
 | `--field-key` | `string` | Yes |  |
 | `--pipeline-key` | `string` | Yes |  |
 | `--add-only` | `boolean` | No | Append dropdown or tag options while retaining existing options. Defaults to false. |
-| `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
+| `--json` | `JSON|-` | No | Request body as JSON (or `-` to read from stdin) |
+| `--ai-settings` | `object` | No | AI settings to update. |
+| `--ai-settings.prompt` | `string` | No | AI prompt. An empty string clears it. |
+| `--ai-settings.source` | `string` | No | Content used for AI autofill. |
+| `--default-value` | `string` | No | New default value or formula. |
+| `--dropdown-settings` | `object` | No | Dropdown options to apply. |
+| `--dropdown-settings.items` | `object[]` | No | Options to keep or add. An empty list removes all options unless addOnly is true. |
+| `--name` | `string` | No | New field name. |
+| `--tag-settings` | `object` | No | Tag options to apply. |
+| `--tag-settings.tags` | `object[]` | No | Tags to keep or add. An empty list removes all tags unless addOnly is true. |
 
 #### `streak pipelines update-pipeline`
 
@@ -845,7 +1001,17 @@ Updates the supplied Pipeline fields. Omitted fields remain unchanged.
 | Flag | Type | Required | Description |
 |------|------|----------|-------------|
 | `--pipeline-key` | `string` | Yes |  |
-| `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
+| `--json` | `JSON|-` | No | Request body as JSON (or `-` to read from stdin) |
+| `--acl-entries` | `object[]` | No | Replacement sharing entries. Omit to keep existing sharing; an empty list is invalid. |
+| `--custom-permission-sets` | `object` | No | Replacement custom permission sets. Omit to keep existing sets. |
+| `--default-permission-set-name` | `string` | No | New default permission set. Omit to keep the current value. |
+| `--description` | `string` | No | New description. Omit to keep the current description. |
+| `--icon` | `string` | No | New icon. Omit to keep the current icon. |
+| `--name` | `string` | No | New name. Omit to keep the current name. |
+| `--sharing-restricted-to-team` | `boolean` | No | New team sharing restriction. Omit to keep the current value. |
+| `--stage-color-theme` | `string` | No | New stage color theme. Omit to keep the current theme. |
+| `--stage-order` | `string[]` | No | Complete stage order. Omit to keep the current order; an empty list is invalid. |
+| `--team-key` | `string` | No | New team key. Omit to keep the current team. |
 
 ---
 
@@ -859,12 +1025,12 @@ Searches visible boxes, contacts, and organizations by query, or visible boxes b
 
 | Flag | Type | Required | Description |
 |------|------|----------|-------------|
-| `--name` | `string,null` | No | Exact box name to search for. |
+| `--name` | `string` | No | Exact box name to search for. |
 | `--page` | `integer (int32)` | No | Zero-based page number. |
-| `--pipeline-key` | `array,null` | No | Pipeline keys to constrain the search to. |
-| `--query` | `string,null` | No | Full-text query to search across boxes, contacts, and organizations. |
-| `--stage-key` | `array,null` | No | Stage keys to constrain the search to. |
-| `--team-key` | `array,null` | No | Team keys to constrain the search to. |
+| `--pipeline-key` | `string[]` | No | Pipeline keys to constrain the search to. |
+| `--query` | `string` | No | Full-text query to search across boxes, contacts, and organizations. |
+| `--stage-key` | `string[]` | No | Stage keys to constrain the search to. |
+| `--team-key` | `string[]` | No | Team keys to constrain the search to. |
 
 ---
 
@@ -878,11 +1044,17 @@ Creates a personal snippet, or shares it with the specified pipeline.
 
 | Flag | Type | Required | Description |
 |------|------|----------|-------------|
-| `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
+| `--json` | `JSON|-` | No | Request body as JSON (or `-` to read from stdin) |
+| `--pipeline-key` | `string` | No | Pipeline to share the snippet with; omit to create a personal snippet. |
+| `--snippet-key-shortcut` | `string` | No | Optional insertion shortcut. |
+| `--snippet-name` | `string` | Yes | Snippet name; must be nonblank and at most 499 characters. |
+| `--snippet-text` | `string` | No | Email body, in the format selected by snippetType. |
+| `--snippet-type` | `string` | No | Format of the email body; omitted or null uses HTML. |
+| `--subject` | `string` | No | Optional email subject. |
 
 #### `streak snippets delete-snippet`
 
-Deletes a snippet the user has permission to update.
+Delete a snippet
 
 `DELETE /v2/snippets/{snippetKey}`
 
@@ -920,7 +1092,7 @@ Lists accessible personal and shared snippets, newest first. Query searches name
 
 | Flag | Type | Required | Description |
 |------|------|----------|-------------|
-| `--query` | `string,null` | No | Text to find in snippet names or shortcuts. |
+| `--query` | `string` | No | Text to find in snippet names or shortcuts. |
 | `--limit` | `integer (int32)` | No | Number of items to return. |
 | `--page` | `integer (int32)` | No | Zero-based page number |
 
@@ -933,7 +1105,13 @@ Updates the supplied fields, leaving omitted or null fields unchanged. The body 
 | Flag | Type | Required | Description |
 |------|------|----------|-------------|
 | `--snippet-key` | `string` | Yes |  |
-| `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
+| `--json` | `JSON|-` | No | Request body as JSON (or `-` to read from stdin) |
+| `--part-of-pipeline` | `boolean` | No | False makes a shared snippet personal and requires pipelineKey to be omitted or null. True requires pipelineKey. |
+| `--pipeline-key` | `string` | No | Destination pipeline. Sharing a personal snippet also requires partOfPipeline to be true. |
+| `--snippet-key-shortcut` | `string` | No | New insertion shortcut; an empty string removes the shortcut. |
+| `--snippet-name` | `string` | No | New name; must be nonblank and at most 499 characters. |
+| `--snippet-text` | `string` | No | New email body; an empty string clears the body. |
+| `--subject` | `string` | No | New email subject; an empty string clears the subject. |
 
 ---
 
@@ -941,18 +1119,25 @@ Updates the supplied fields, leaving omitted or null fields unchanged. The body 
 
 #### `streak tasks create-task`
 
-Creates a task on a box.
+Create task
 
 `POST /v2/boxes/{boxKey}/tasks`
 
 | Flag | Type | Required | Description |
 |------|------|----------|-------------|
 | `--box-key` | `string` | Yes | Key for the box to create the task on. |
-| `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
+| `--json` | `JSON|-` | No | Request body as JSON (or `-` to read from stdin) |
+| `--assigned-to` | `object[]` | No | Users to assign to this task. Omit to assign the task to the creator. |
+| `--draft` | `boolean` | No |  |
+| `--due-date` | `integer (int64)` | No | Task due date, in epoch milliseconds. Use -1 to create a task with no due date. |
+| `--is-draft` | `boolean` | No | Whether to create this task as a draft. Draft tasks do not send notifications or webhooks. |
+| `--meeting-key` | `string` | No | Key for the meeting this task belongs to, when any. |
+| `--team-contact-key` | `string` | No | Key for the contact used to infer suggested task actions. |
+| `--text` | `string` | Yes | Task text. |
 
 #### `streak tasks delete-task`
 
-Deletes a task by key.
+Delete task
 
 `DELETE /v2/tasks/{taskKey}`
 
@@ -968,16 +1153,16 @@ Lists tasks across all pipelines and boxes. By default, returns incomplete tasks
 
 | Flag | Type | Required | Description |
 |------|------|----------|-------------|
-| `--direction` | `string,null` | No | Agenda direction. Accepted values are desc, past, asc, and future. Defaults to desc. |
+| `--direction` | `string` | No | Agenda direction. Accepted values are desc, past, asc, and future. Defaults to desc. |
 | `--include-completed` | `boolean` | No | Whether completed tasks should be included in the returned agenda. |
 | `--limit` | `integer (int32)` | No | Maximum number of tasks to return per assigned user. |
-| `--pipeline-key` | `string,null` | No | Key for the pipeline to filter tasks to. Omit to search across all visible pipelines. |
-| `--sort-order` | `string,null` | No | Opaque 30-digit sort cursor returned as task.sortOrder. Omit to use tomorrow at local midnight as the cursor boundary. |
-| `--user-keys` | `array,null` | No | User keys whose assigned tasks should be returned. Omit to return tasks assigned to the current user. |
+| `--pipeline-key` | `string` | No | Key for the pipeline to filter tasks to. Omit to search across all visible pipelines. |
+| `--sort-order` | `string` | No | Opaque 30-digit sort cursor returned as task.sortOrder. Omit to use tomorrow at local midnight as the cursor boundary. |
+| `--user-keys` | `string[]` | No | User keys whose assigned tasks should be returned. Omit to return tasks assigned to the current user. |
 
 #### `streak tasks get-task`
 
-Returns a single task by key.
+Get task
 
 `GET /v2/tasks/{taskKey}`
 
@@ -987,7 +1172,7 @@ Returns a single task by key.
 
 #### `streak tasks get-tasks-for-box`
 
-Lists tasks on a box, ordered by creation date.
+List box tasks
 
 `GET /v2/boxes/{boxKey}/tasks`
 
@@ -1006,7 +1191,14 @@ Updates a task by key. Omitted body fields are left unchanged.
 | Flag | Type | Required | Description |
 |------|------|----------|-------------|
 | `--task-key` | `string` | Yes | Key for the task to update. |
-| `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
+| `--json` | `JSON|-` | No | Request body as JSON (or `-` to read from stdin) |
+| `--assigned-to` | `object[]` | No | Replacement users assigned to this task. Omit this field to keep existing assignees unchanged. |
+| `--draft` | `boolean` | No |  |
+| `--due-date` | `integer (int64)` | No | New task due date, in epoch milliseconds. Use -1 to clear the due date. |
+| `--is-draft` | `boolean` | No | Whether to publish a draft task. Omit this field to keep existing draft state unchanged. |
+| `--meeting-key` | `string` | No | Key for the meeting this task belongs to. Omit this field to keep existing meeting unchanged. |
+| `--status` | `string` | No | New task completion status. Omit this field to keep existing status unchanged. |
+| `--text` | `string` | No | New task text. Omit this field to keep existing text unchanged. |
 
 ---
 
@@ -1014,17 +1206,19 @@ Updates a task by key. Omitted body fields are left unchanged.
 
 #### `streak teams create-team`
 
-Creates a team with an initial member roster.
+Create team
 
 `POST /v2/teams`
 
 | Flag | Type | Required | Description |
 |------|------|----------|-------------|
-| `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
+| `--json` | `JSON|-` | No | Request body as JSON (or `-` to read from stdin) |
+| `--members` | `object[]` | Yes | Initial team members. The authenticated creator must be included. |
+| `--name` | `string` | Yes | Display name for the new team. |
 
 #### `streak teams get-current-user-teams`
 
-Lists the teams the current user belongs to, newest first.
+List current user's teams
 
 `GET /v2/users/me/teams`
 
@@ -1035,7 +1229,7 @@ Lists the teams the current user belongs to, newest first.
 
 #### `streak teams get-team`
 
-Returns a team by key.
+Get team
 
 `GET /v2/teams/{teamKey}`
 
@@ -1052,7 +1246,18 @@ Updates a team by key. Omitted body fields are left unchanged.
 | Flag | Type | Required | Description |
 |------|------|----------|-------------|
 | `--team-key` | `string` | Yes | Key for the team to update. |
-| `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
+| `--json` | `JSON|-` | No | Request body as JSON (or `-` to read from stdin) |
+| `--automatically-approve-join-requests` | `boolean` | No | Whether requests to join the team are approved automatically. |
+| `--automatically-send-invoice-emails` | `boolean` | No | Whether invoice emails are sent automatically for this team. |
+| `--contact-org-list-permissions` | `object` | No | Permission updates keyed by system list. Omitted list entries remain unchanged. |
+| `--contact-settings` | `object` | No | Complete replacement for the team's custom contact fields. Omit to leave unchanged. |
+| `--contact-settings.fields` | `object` | No | Complete custom-field map keyed by stable field key. |
+| `--emails-to-send-invoice-to` | `string[]` | No | Complete replacement for additional invoice-recipient email addresses. Omit to leave unchanged; send an empty set to clear. |
+| `--members` | `object[]` | No | Complete replacement roster. Omit this property to leave membership unchanged. |
+| `--name` | `string` | No | New display name for the team. |
+| `--organization-settings` | `object` | No | Complete replacement for the team's custom organization fields. Omit to leave unchanged. |
+| `--organization-settings.fields` | `object` | No | Complete custom-field map keyed by stable field key. |
+| `--sharing-restricted-to-team` | `boolean` | No | Whether sharing outside the team is restricted. |
 
 ---
 
@@ -1066,7 +1271,7 @@ Returns information about the currently authenticated user
 
 #### `streak users get-user`
 
-Returns information about a specific user by their key
+Get user by key
 
 `GET /v1/users/{userKey}`
 
@@ -1076,7 +1281,7 @@ Returns information about a specific user by their key
 
 #### `streak users get-user-settings`
 
-Returns the authenticated user's settings.
+Get user settings
 
 `GET /v2/users/me/settings`
 
@@ -1092,14 +1297,24 @@ Returns all the users on a single team including archived users, payer only user
 
 #### `streak users update-user`
 
-Updates a specific user by their key
+Update user by key
 
 `POST /v1/users/{userKey}`
 
 | Flag | Type | Required | Description |
 |------|------|----------|-------------|
 | `--user-key` | `string` | Yes |  |
-| `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
+| `--json` | `JSON|-` | No | Request body as JSON (or `-` to read from stdin) |
+| `--automatically-send-invoice-emails` | `boolean` | No | Whether invoice emails should be sent automatically. |
+| `--avatar-icon` | `object` | No | Avatar icon for agent users. |
+| `--avatar-icon.background-color` | `string` | No | Background color as a hex CSS color. |
+| `--avatar-icon.foreground-color` | `string` | No | Icon color as a hex CSS color. |
+| `--avatar-icon.icon` | `smart_toy | family_star | headset_mic | support_agent | person_search | document_search | stethoscope | insert_chart | code_xml | frame_bug | build | sell | attach_money | money_bag | delivery_truck_speed | package_2 | notifications | handshake` | No | Material Symbols icon name. |
+| `--customer-specified-invoice-data` | `string` | No | Custom data that should be shown on the invoice |
+| `--emails-to-send-invoice-to` | `string[]` | No | Who should receive invoices |
+| `--first-name` | `string` | No | Given name for the user. |
+| `--last-name` | `string` | No | Family name for the user. |
+| `--timezone-id` | `string` | No | IANA timezone identifier for the user, such as America/Los_Angeles. |
 
 #### `streak users update-user-settings`
 
@@ -1109,7 +1324,29 @@ Updates the supplied settings fields. Omitted fields remain unchanged. Specifyin
 
 | Flag | Type | Required | Description |
 |------|------|----------|-------------|
-| `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
+| `--json` | `JSON|-` | No | Request body as JSON (or `-` to read from stdin) |
+| `--any-box` | `boolean` | No | Notify about changes to all other boxes the user can access. When false, all anyBox* notifications are off. |
+| `--any-box-data-change` | `email | desktopNotification[]` | No | Notify about data changes on any box. Ignored while anyBox is false. |
+| `--any-box-new-comment` | `email | desktopNotification[]` | No | Notify about new comments on any box. Ignored while anyBox is false. |
+| `--any-box-stage-change` | `email | desktopNotification[]` | No | Notify when any box changes stage. Ignored while anyBox is false. |
+| `--first-tracked-thread-click` | `email | desktopNotification[]` | No | Notify the first time a tracked email is clicked. |
+| `--first-tracked-thread-read` | `email | desktopNotification[]` | No | Notify the first time a tracked email is read. |
+| `--followed-assigned-to-me` | `email | desktopNotification[]` | No | Notify when a box or task is assigned to the user. Ignored while followedBox is false. |
+| `--followed-assigned-to-self` | `email | desktopNotification[]` | No | Notify when the user assigns a box or task to themselves. Ignored while followedBox is false. |
+| `--followed-box` | `boolean` | No | Notify about changes to boxes the user follows or is assigned to. When false, all followedBox* notifications are off. |
+| `--followed-box-data-change` | `email | desktopNotification[]` | No | Notify about data changes on followed boxes. Ignored while followedBox is false. |
+| `--followed-box-new-comment` | `email | desktopNotification[]` | No | Notify about new comments on followed boxes. Ignored while followedBox is false. |
+| `--followed-box-stage-change` | `email | desktopNotification[]` | No | Notify when a followed box changes stage. Ignored while followedBox is false. |
+| `--import-job-status` | `email | desktopNotification[]` | No | Notify when a pipeline import completes. |
+| `--list-indicator-type` | `pipeline | box | stage | assignedTo[]` | No | Information shown in the box indicator on Gmail thread rows. |
+| `--meetings` | `email | desktopNotification[]` | No | Notify about new call logs and meeting notes. |
+| `--new-box` | `email | desktopNotification[]` | No | Notify when a new box is created. |
+| `--pipeline-shared` | `email | desktopNotification[]` | No | Notify when a pipeline is shared with the user. |
+| `--pixel-tracking-default-on` | `boolean` | No | Turn on email tracking by default for new emails. |
+| `--snippet-auto-complete` | `boolean` | No | Autocomplete snippets in compose. |
+| `--streak-it` | `boolean` | No | Show the Add To Box button on Gmail thread rows. |
+| `--tasks` | `email | desktopNotification[]` | No | Notify when tasks are due. |
+| `--tasks-completed` | `email | desktopNotification[]` | No | Notify when others complete tasks the user created. |
 
 ---
 
@@ -1117,13 +1354,18 @@ Updates the supplied settings fields. Omitted fields remain unchanged. Specifyin
 
 #### `streak webhooks create-web-hook`
 
-Subscribes to an event for one pipeline or team.
+Create a webhook
 
 `POST /v2/webhooks`
 
 | Flag | Type | Required | Description |
 |------|------|----------|-------------|
-| `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
+| `--json` | `JSON|-` | No | Request body as JSON (or `-` to read from stdin) |
+| `--event` | `BOX_CREATE | BOX_PRESENCE_CHANGED | STAGE_CREATE | BOX_NEW_EMAIL_ADDRESS | BOX_EDIT | BOX_CHANGE_STAGE | BOX_CHANGE_PIPELINE | BOX_DELETE | COMMENT_CREATE | TASK_CREATE | TASK_COMPLETE | TASK_DUE | TASK_UPDATED | BOX_NEW_EMAIL_RECEIVED | CONTACT_CREATE | ORG_CREATE | CONTACT_UPDATE | ORG_UPDATE | CONTACT_DELETE | ORG_DELETE | MEETING_CREATE | MEETING_UPDATE | THREAD_ADDED_TO_BOX | THREAD_REMOVED_FROM_BOX` | Yes | Event to subscribe to. Contact and organization events require a team; other events require a pipeline. |
+| `--pipeline-key` | `string` | No | Pipeline to watch. Must match the pipeline in the URL when one is provided. |
+| `--target-url` | `string` | Yes | Nonempty URL that receives webhook deliveries. |
+| `--team-key` | `string` | No | Team to watch. Must match the team in the URL when one is provided. |
+| `--token` | `string` | No | Optional token to send in the webhook delivery header. |
 
 #### `streak webhooks create-web-hook-for-pipeline`
 
@@ -1134,7 +1376,11 @@ Subscribes to a pipeline event. A body scope that conflicts with the URL returns
 | Flag | Type | Required | Description |
 |------|------|----------|-------------|
 | `--pipeline-key` | `string` | Yes |  |
-| `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
+| `--json` | `JSON|-` | No | Request body as JSON (or `-` to read from stdin) |
+| `--event` | `BOX_CREATE | BOX_PRESENCE_CHANGED | STAGE_CREATE | BOX_NEW_EMAIL_ADDRESS | BOX_EDIT | BOX_CHANGE_STAGE | BOX_CHANGE_PIPELINE | BOX_DELETE | COMMENT_CREATE | TASK_CREATE | TASK_COMPLETE | TASK_DUE | TASK_UPDATED | BOX_NEW_EMAIL_RECEIVED | CONTACT_CREATE | ORG_CREATE | CONTACT_UPDATE | ORG_UPDATE | CONTACT_DELETE | ORG_DELETE | MEETING_CREATE | MEETING_UPDATE | THREAD_ADDED_TO_BOX | THREAD_REMOVED_FROM_BOX` | Yes | Event to subscribe to. Contact and organization events require a team; other events require a pipeline. |
+| `--target-url` | `string` | Yes | Nonempty URL that receives webhook deliveries. |
+| `--team-key` | `string` | No | Team to watch. Must match the team in the URL when one is provided. |
+| `--token` | `string` | No | Optional token to send in the webhook delivery header. |
 
 #### `streak webhooks create-web-hook-for-team`
 
@@ -1145,7 +1391,11 @@ Subscribes to a contact or organization event. A body scope that conflicts with 
 | Flag | Type | Required | Description |
 |------|------|----------|-------------|
 | `--team-key` | `string` | Yes |  |
-| `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
+| `--json` | `JSON|-` | No | Request body as JSON (or `-` to read from stdin) |
+| `--event` | `BOX_CREATE | BOX_PRESENCE_CHANGED | STAGE_CREATE | BOX_NEW_EMAIL_ADDRESS | BOX_EDIT | BOX_CHANGE_STAGE | BOX_CHANGE_PIPELINE | BOX_DELETE | COMMENT_CREATE | TASK_CREATE | TASK_COMPLETE | TASK_DUE | TASK_UPDATED | BOX_NEW_EMAIL_RECEIVED | CONTACT_CREATE | ORG_CREATE | CONTACT_UPDATE | ORG_UPDATE | CONTACT_DELETE | ORG_DELETE | MEETING_CREATE | MEETING_UPDATE | THREAD_ADDED_TO_BOX | THREAD_REMOVED_FROM_BOX` | Yes | Event to subscribe to. Contact and organization events require a team; other events require a pipeline. |
+| `--pipeline-key` | `string` | No | Pipeline to watch. Must match the pipeline in the URL when one is provided. |
+| `--target-url` | `string` | Yes | Nonempty URL that receives webhook deliveries. |
+| `--token` | `string` | No | Optional token to send in the webhook delivery header. |
 
 #### `streak webhooks delete-web-hook`
 
@@ -1169,7 +1419,7 @@ Returns a subscription created by the authenticated user, subject to its team or
 
 #### `streak webhooks get-web-hooks-for-pipeline`
 
-Lists accessible subscriptions, newest first.
+List pipeline webhooks
 
 `GET /v2/pipelines/{pipelineKey}/webhooks`
 
@@ -1200,7 +1450,10 @@ Updates the destination, token or event. Omitted and null fields remain unchange
 | Flag | Type | Required | Description |
 |------|------|----------|-------------|
 | `--web-hook-key` | `string` | Yes |  |
-| `--json` | `JSON` | Yes | Request body as JSON (or use individual body-field flags) |
+| `--json` | `JSON|-` | No | Request body as JSON (or `-` to read from stdin) |
+| `--event` | `string` | No | New event; must remain in the same pipeline or team event family. |
+| `--target-url` | `string` | No | New nonempty URL for webhook deliveries. |
+| `--token` | `string` | No | New delivery token. An empty string replaces the existing token with an empty value. |
 
 ---
 
@@ -1211,18 +1464,17 @@ These flags are available on every command:
 | Flag | Description |
 |------|-------------|
 | `--dry-run` | Print the HTTP request without sending it |
-| `--json <JSON\|->` | Supply the request body as JSON (or `-` for stdin) |
 | `--params <JSON>` | Merge extra parameters as JSON |
 | `--format <json\|table\|yaml\|csv>` | Output format (default: `json`) |
 | `--output <PATH>` | Write binary responses to a file |
 | `--base-url <URL>` | Override the API base URL |
-| `--no-extract` | Print the full response body instead of the `x-fern-sdk-return-value` extraction |
-| `--no-retry` | Disable retries declared by `x-fern-retries`, including network errors |
+| `--no-extract` | Print the full response body instead of only the part the command returns by default |
+| `--no-retry` | Disable automatic retries, including retries on network errors |
 | `-q, --quiet` | Suppress stdout on success |
 | `-h, --help` | Print help |
 | `-V, --version` | Print version |
 
-Operations the spec describes how to page (via `x-fern-pagination` or a root `page_token` parameter) also accept:
+Paginated commands also accept:
 
 | Flag | Description |
 |------|-------------|
@@ -1231,7 +1483,7 @@ Operations the spec describes how to page (via `x-fern-pagination` or a root `pa
 | `--page-delay <MS>` | Delay between page fetches in milliseconds (default: `100`) |
 | `--no-pager` | Disable the pager even on interactive terminals |
 
-Operations the spec marks as streaming (via `x-fern-streaming`) also accept:
+Streaming commands also accept:
 
 | Flag | Description |
 |------|-------------|

@@ -3,7 +3,7 @@
 //! Converts an OpenAPI 3.0 YAML specification into the internal `RestDescription`
 //! representation used by the CLI command builder and executor.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use serde::{Deserialize, Deserializer};
 
@@ -521,6 +521,9 @@ impl OpenApiServer {
 
 #[derive(Debug, Deserialize, Default)]
 struct OpenApiPathItem {
+    /// Raw `x-twilio` extension; only `defaultOutputProperties` is read.
+    #[serde(rename = "x-twilio", default)]
+    x_twilio: Option<serde_yaml::Value>,
     get: Option<OpenApiOperation>,
     post: Option<OpenApiOperation>,
     put: Option<OpenApiOperation>,
@@ -602,6 +605,14 @@ struct OpenApiOperation {
     /// means the executor prints the full response.
     #[serde(rename = "x-fern-sdk-return-value", default)]
     x_fern_sdk_return_value: Option<String>,
+    /// Raw `x-fern-cli-table` extension: per-operation columns for `table`
+    /// output. Parsed into [`crate::table_columns::TableSpec`]; a malformed
+    /// value is ignored with a warning.
+    #[serde(rename = "x-fern-cli-table", default)]
+    x_fern_cli_table: Option<serde_yaml::Value>,
+    /// Raw `x-twilio` extension; only `defaultOutputProperties` is read.
+    #[serde(rename = "x-twilio", default)]
+    x_twilio: Option<serde_yaml::Value>,
     /// Raw operation-level `x-fern-streaming` extension. May be:
     /// - the literal `true` (boolean shorthand → NDJSON, no terminator)
     /// - the literal `false` (explicit opt-out)
@@ -724,6 +735,10 @@ struct OpenApiParameter {
     /// parameters (mirroring Fern's openapi-ir-parser).
     #[serde(rename = "x-fern-sdk-variable", default)]
     x_fern_sdk_variable: Option<String>,
+    #[serde(default)]
+    example: Option<serde_yaml::Value>,
+    #[serde(default)]
+    examples: Option<serde_yaml::Value>,
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -759,11 +774,22 @@ struct OpenApiParamSchema {
     minimum: Option<f64>,
     #[serde(default)]
     maximum: Option<f64>,
+    #[serde(default)]
+    pattern: Option<String>,
+    /// Read as `f64` so a spec writing `minLength: 34.0` still loads.
+    #[serde(rename = "minLength", default)]
+    min_length: Option<f64>,
+    #[serde(rename = "maxLength", default)]
+    max_length: Option<f64>,
     /// Raw `x-fern-enum` map keyed by wire value, deserialized straight
     /// off the YAML schema. Lowered to `discovery::FernEnumValue` in
     /// `convert_fern_enum`.
     #[serde(rename = "x-fern-enum", default)]
     x_fern_enum: Option<HashMap<String, OpenApiFernEnumValue>>,
+    #[serde(default)]
+    example: Option<serde_yaml::Value>,
+    #[serde(default)]
+    examples: Option<serde_yaml::Value>,
 }
 
 /// Raw `x-fern-enum` entry as it appears in the OpenAPI YAML. Kept
@@ -819,6 +845,12 @@ struct OpenApiMediaType {
     /// yet acted upon.
     #[serde(default)]
     encoding: HashMap<String, OpenApiEncoding>,
+    /// Whole-body examples. The first one supplies prompt hints for the
+    /// fields it sets; see [`attach_body_examples`].
+    #[serde(default)]
+    example: Option<serde_yaml::Value>,
+    #[serde(default)]
+    examples: Option<serde_yaml::Value>,
 }
 
 /// A single entry in the OpenAPI `encoding` object.
@@ -979,6 +1011,14 @@ struct OpenApiSchemaObject {
     /// numeric form. Resolved via `exclusive_max()`.
     #[serde(default)]
     exclusive_maximum: Option<ExclusiveBound>,
+    /// JSON Schema string constraints. Lengths are read as `f64` so a spec
+    /// writing `minLength: 34.0` still loads; see [`length_bound`].
+    #[serde(default)]
+    pattern: Option<String>,
+    #[serde(default)]
+    min_length: Option<f64>,
+    #[serde(default)]
+    max_length: Option<f64>,
     /// OpenAPI 3.0 / 3.1 single `example` value. Captured for documentation
     /// surfacing; not used by request execution.
     #[serde(default)]
@@ -1977,6 +2017,24 @@ fn inject_idempotency_header_params(
     }
 }
 
+/// The parameter name when the path's last segment is exactly `{name}`.
+fn trailing_path_param(path: &str) -> Option<&str> {
+    path.trim_end_matches('/')
+        .rsplit('/')
+        .next()?
+        .strip_prefix('{')?
+        .strip_suffix('}')
+}
+
+/// Split a `<verb><Noun>` operationId into `(noun, verb)`, both kebab-cased:
+/// `createAccessToken` → `("access-token", "create")`. `None` for a
+/// single-word operationId, which has no noun to group by.
+fn split_operation_id(operation_id: &str) -> Option<(String, String)> {
+    let kebab = camel_to_kebab(operation_id);
+    let (verb, noun) = kebab.split_once('-')?;
+    Some((noun.to_string(), verb.to_string()))
+}
+
 /// Mirror Fern's OpenAPI importer behavior: when an operation's group is
 /// derived from a tag (no `x-fern-sdk-group-name`), strip tag tokens that
 /// prefix the operationId. `tag="Customers", operationId="customersList"`
@@ -2073,6 +2131,14 @@ fn convert_schema_object(obj: &OpenApiSchemaObject) -> JsonSchema {
         // lowers to a single-member enum here exactly as it does everywhere
         // else the parser reads an enum.
         enum_values: effective_enum_values(obj),
+        format: obj.format.clone(),
+        pattern: obj.pattern.clone(),
+        min_length: length_bound(obj.min_length),
+        max_length: length_bound(obj.max_length),
+        minimum: obj.inclusive_min(),
+        maximum: obj.inclusive_max(),
+        exclusive_minimum: obj.exclusive_min(),
+        exclusive_maximum: obj.exclusive_max(),
         required: obj.required.clone(),
         one_of: convert_composition_branches(&obj.one_of),
         any_of: convert_composition_branches(&obj.any_of),
@@ -2114,6 +2180,9 @@ fn convert_schema_property(obj: &OpenApiSchemaObject) -> JsonSchemaProperty {
         description: obj.description.clone(),
         schema_ref: None,
         format: obj.format.clone(),
+        pattern: obj.pattern.clone(),
+        min_length: length_bound(obj.min_length),
+        max_length: length_bound(obj.max_length),
         items: obj.items.as_ref().map(|i| Box::new(convert_schema_property(i))),
         properties,
         required: obj.required.clone(),
@@ -2142,6 +2211,14 @@ fn convert_schema_property(obj: &OpenApiSchemaObject) -> JsonSchemaProperty {
             .as_ref()
             .map(|ap| Box::new(convert_schema_property(ap))),
     }
+}
+
+/// A `minLength` / `maxLength` as a whole count. A negative or fractional
+/// value is not a valid length bound, so it is dropped rather than rounded.
+fn length_bound(value: Option<f64>) -> Option<u64> {
+    value
+        .filter(|v| *v >= 0.0 && v.fract() == 0.0)
+        .map(|v| v as u64)
 }
 
 fn strip_ref_prefix(ref_path: &str) -> String {
@@ -2471,6 +2548,11 @@ fn convert_parameter(
             ),
             (None, _) => (None, None, None, None, None, None, None),
         };
+    let (pattern, min_length, max_length) = match (&param.schema, resolved_ref) {
+        (Some(_), Some(r)) => (r.pattern.clone(), r.min_length, r.max_length),
+        (Some(s), None) => (s.pattern.clone(), s.min_length, s.max_length),
+        (None, _) => (None, None, None),
+    };
 
     // An `array`-typed parameter is repeatable: `--labels a --labels b`
     // collects into a JSON array, which the style-aware query serializer then
@@ -2584,9 +2666,21 @@ fn convert_parameter(
         None => None,
     };
 
+    let example = first_example(param.example.as_ref(), param.examples.as_ref())
+        .or_else(|| {
+            param
+                .schema
+                .as_ref()
+                .and_then(|s| first_example(s.example.as_ref(), s.examples.as_ref()))
+        })
+        .or_else(|| {
+            resolved_ref.and_then(|r| first_example(r.example.as_ref(), r.examples.as_ref()))
+        });
+
     let mp = MethodParameter {
         param_type,
         description: param.description.clone(),
+        example,
         location: param.location.clone(),
         required: param.required,
         format,
@@ -2595,6 +2689,9 @@ fn convert_parameter(
         enum_values,
         minimum,
         maximum,
+        pattern,
+        min_length: length_bound(min_length),
+        max_length: length_bound(max_length),
         style: param.style.clone(),
         explode: param.explode,
         deprecated: param.deprecated,
@@ -2769,9 +2866,44 @@ fn parameter_should_ignore(
 
 /// Load and convert an OpenAPI 3.0 YAML spec into the internal `RestDescription`.
 pub fn load_openapi_spec(yaml_str: &str, cli_name: &str) -> Result<RestDescription, CliError> {
-    let value: serde_yaml::Value = serde_yaml::from_str(yaml_str)
+    load_openapi_spec_with_naming(yaml_str, cli_name, CommandNaming::Default)
+}
+
+/// How an operation without `x-fern-sdk-group-name` is turned into a
+/// `<group> <method>` command.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CommandNaming {
+    /// Group from the first tag (else the first path segment), method from
+    /// the operationId with any leading tag words stripped.
+    #[default]
+    Default,
+    /// Split a `<verb><Noun>` operationId into `<noun> <verb>`:
+    /// `createAccessToken` → `access-token create`. Tags are not used.
+    OperationId,
+}
+
+/// [`load_openapi_spec`] with an explicit [`CommandNaming`].
+pub fn load_openapi_spec_with_naming(
+    yaml_str: &str,
+    cli_name: &str,
+    naming: CommandNaming,
+) -> Result<RestDescription, CliError> {
+    let value = parse_spec_value(yaml_str)
         .map_err(|e| CliError::Discovery(format!("Failed to parse OpenAPI spec: {e}")))?;
-    load_openapi_spec_from_value(value, cli_name)
+    load_openapi_spec_from_value_with_naming(value, cli_name, naming)
+}
+
+/// Parse spec text into a YAML value. JSON specs (the common case for
+/// generated CLIs) go through serde_json, which is several times faster than
+/// the YAML parser and dominates startup on CLIs with many embedded specs.
+/// Anything serde_json rejects falls back to the YAML parser unchanged.
+fn parse_spec_value(text: &str) -> Result<serde_yaml::Value, serde_yaml::Error> {
+    if text.trim_start().starts_with('{') {
+        if let Ok(value) = serde_json::from_str::<serde_yaml::Value>(text) {
+            return Ok(value);
+        }
+    }
+    serde_yaml::from_str(text)
 }
 
 /// Load and convert an OpenAPI spec from a pre-parsed `serde_yaml::Value`.
@@ -2782,6 +2914,15 @@ pub fn load_openapi_spec(yaml_str: &str, cli_name: &str) -> Result<RestDescripti
 pub fn load_openapi_spec_from_value(
     value: serde_yaml::Value,
     cli_name: &str,
+) -> Result<RestDescription, CliError> {
+    load_openapi_spec_from_value_with_naming(value, cli_name, CommandNaming::Default)
+}
+
+/// [`load_openapi_spec_from_value`] with an explicit [`CommandNaming`].
+pub fn load_openapi_spec_from_value_with_naming(
+    value: serde_yaml::Value,
+    cli_name: &str,
+    naming: CommandNaming,
 ) -> Result<RestDescription, CliError> {
     let spec: OpenApiSpec = serde_yaml::from_value(value)
         .map_err(|e| CliError::Discovery(format!("Failed to parse OpenAPI spec: {e}")))?;
@@ -3011,12 +3152,26 @@ pub fn load_openapi_spec_from_value(
                 continue;
             }
 
+            let explicit_group = operation
+                .x_fern_sdk_group_name
+                .as_ref()
+                .filter(|g| !g.is_empty());
+            let operation_id_split = match (naming, explicit_group, &operation.operation_id) {
+                (CommandNaming::OperationId, None, Some(id)) => split_operation_id(id),
+                _ => None,
+            };
+
             // Resolve group name: prefer x-fern-sdk-group-name, fall back to first tag
             let fern_group;
             let tag_group;
-            let group_name: &Vec<String> = match &operation.x_fern_sdk_group_name {
-                Some(g) if !g.is_empty() => g,
-                _ => match operation.tags.as_ref().and_then(|t| t.first()) {
+            let noun_group;
+            let group_name: &Vec<String> = match (explicit_group, &operation_id_split) {
+                (Some(g), _) => g,
+                (None, Some((noun, _))) => {
+                    noun_group = vec![noun.clone()];
+                    &noun_group
+                }
+                (None, None) => match operation.tags.as_ref().and_then(|t| t.first()) {
                     Some(tag) => {
                         tag_group = vec![tag.clone()];
                         &tag_group
@@ -3040,9 +3195,10 @@ pub fn load_openapi_spec_from_value(
             // tag tokens that prefix the operationId so e.g. `Customers` tag
             // + `customersList` operation → method `list` rather than
             // `customers-list`. Mirrors Fern's OpenAPI importer.
-            let method_name = match &operation.x_fern_sdk_method_name {
-                Some(m) => m.clone(),
-                None => match &operation.operation_id {
+            let method_name = match (&operation.x_fern_sdk_method_name, &operation_id_split) {
+                (Some(m), _) => m.clone(),
+                (None, Some((_, verb))) => verb.clone(),
+                (None, None) => match &operation.operation_id {
                     Some(id) => {
                         let stripped = if operation.x_fern_sdk_group_name.is_none() {
                             match operation.tags.as_ref().and_then(|t| t.first()) {
@@ -3096,15 +3252,18 @@ pub fn load_openapi_spec_from_value(
                 }
             }
 
+            let required_one_of = body_required_one_of(&operation.request_body, component_schemas);
+
             // Handle request body — also harvests body-located parameters so
             // the command builder can render per-field flags alongside `--json`.
-            let (request, binary_request_body, body_encoding, body_params, multipart_fields) =
+            let (request, binary_request_body, body_encoding, mut body_params, multipart_fields) =
                 extract_request_body(
                 &operation.request_body,
                 operation.operation_id.as_deref().unwrap_or("unknown"),
                 &mut doc.schemas,
                 component_schemas,
             );
+            attach_body_examples(&operation.request_body, &mut body_params, component_schemas);
 
             // Extract the primary success response schema. Inline response
             // schemas are registered in doc.schemas under a synthetic
@@ -3223,12 +3382,42 @@ pub fn load_openapi_spec_from_value(
                 .map(|s| s.trim().to_string())
                 .filter(|s| !s.is_empty());
 
+            let table = operation.x_fern_cli_table.as_ref().and_then(|raw| {
+                match crate::table_columns::TableSpec::from_yaml(raw) {
+                    Ok(spec) => Some(spec),
+                    Err(reason) => {
+                        tracing::warn!(
+                            operation = operation.operation_id.as_deref().unwrap_or("unknown"),
+                            %reason,
+                            "invalid x-fern-cli-table; using the default table"
+                        );
+                        None
+                    }
+                }
+            });
+
+            let default_properties = default_output_properties(operation.x_twilio.as_ref())
+                .or_else(|| default_output_properties(path_item.x_twilio.as_ref()));
+            // Only the primary success response is known; with several, a
+            // field could come from any of them.
+            let success_responses = operation
+                .responses
+                .keys()
+                .filter(|code| code.starts_with('2'))
+                .count();
+            let response_fields = response
+                .as_ref()
+                .filter(|_| success_responses <= 1)
+                .and_then(|r| r.schema_ref.as_deref())
+                .and_then(|name| response_record_fields(&doc.schemas, name, return_value.as_deref()));
+
             let streaming = parse_streaming_extension(
                 operation.x_fern_streaming.as_ref(),
                 operation.operation_id.as_deref().unwrap_or("unknown"),
             )?;
 
             let has_binary_response = response_has_binary_media_type(&operation.responses, component_responses);
+            let accept = response_accept_header(&operation.responses, component_responses);
 
             // Mutual exclusivity: an operation that's both streamed and
             // paginated is incoherent — pagination drives a loop of
@@ -3277,6 +3466,14 @@ pub fn load_openapi_spec_from_value(
                 })
                 .unwrap_or_default();
 
+            let mut params = params;
+            if naming == CommandNaming::OperationId {
+                if let Some(param) = trailing_path_param(path).and_then(|name| params.get_mut(name)) {
+                    if param.location.as_deref() == Some("path") {
+                        param.positional = true;
+                    }
+                }
+            }
             let rest_method = RestMethod {
                 id: operation.operation_id.clone(),
                 description,
@@ -3284,6 +3481,7 @@ pub fn load_openapi_spec_from_value(
                 http_method: http_method.to_string(),
                 path: path.clone(),
                 parameters: params,
+                required_one_of,
                 request,
                 response,
                 root_url: method_root_url,
@@ -3297,10 +3495,14 @@ pub fn load_openapi_spec_from_value(
                 idempotent,
                 no_auto_idempotency_key,
                 return_value,
+                table,
+                default_properties,
+                response_fields,
                 streaming,
                 retries,
                 audiences,
                 has_binary_response,
+                accept,
                 global_parameter_opt_ins,
                 ..Default::default()
             };
@@ -3490,6 +3692,52 @@ fn response_has_binary_media_type(
     false
 }
 
+/// `Accept` value for an operation: `application/json`, then every other
+/// media type declared on any of its responses (success and error), all but
+/// `application/json[; params]` at `q=0.9`, so a server that also offers e.g.
+/// XML or JSON Lines still picks JSON. Media types are deduplicated
+/// case-insensitively (keeping their declared spelling, since parameters like
+/// `profile` can be case-sensitive) and sorted. `None` when nothing beyond `application/json` is declared.
+fn response_accept_header(
+    responses: &HashMap<String, OpenApiResponseOrRef>,
+    component_responses: &HashMap<String, OpenApiResponse>,
+) -> Option<String> {
+    let mut others: BTreeMap<String, &str> = BTreeMap::new();
+    for media_type in responses
+        .values()
+        .filter_map(|r| resolve_response_ref(r, component_responses))
+        .filter_map(|r| r.content.as_ref())
+        .flat_map(|content| content.keys())
+        .map(|media_type| media_type.trim())
+        .filter(|media_type| {
+            !media_type.is_empty() && !media_type.eq_ignore_ascii_case("application/json")
+        })
+    {
+        let spelling = others
+            .entry(media_type.to_ascii_lowercase())
+            .or_insert(media_type);
+        if media_type < *spelling {
+            *spelling = media_type;
+        }
+    }
+    if others.is_empty() {
+        return None;
+    }
+    let mut accept = String::from("application/json");
+    for media_type in others.values() {
+        accept.push_str(", ");
+        accept.push_str(media_type);
+        // A parameterized JSON range (`application/json; charset=utf-8`) is
+        // more specific than bare `application/json`, so its own q wins;
+        // leave it at the default 1.0 so JSON still beats e.g. XML.
+        let essence = media_type.split(';').next().unwrap_or_default().trim();
+        if !essence.eq_ignore_ascii_case("application/json") {
+            accept.push_str(";q=0.9");
+        }
+    }
+    Some(accept)
+}
+
 fn is_success_status(status: &str) -> bool {
     // OpenAPI accepts `200`, `201`, ..., and the wildcard `2XX` / `2xx`.
     // The `default` key is the catch-all (typically errors) — not a 2xx.
@@ -3516,6 +3764,191 @@ fn is_json_media_type(media_type: &str) -> bool {
 ///   with dotted keys for nested fields. `$ref` bodies are resolved from
 ///   `component_schemas` and their properties flattened with the same depth rules.
 /// - `multipart_fields`: per-field metadata for `multipart/form-data` bodies.
+/// The "supply at least one of these" groups a JSON or form request body
+/// declares as `anyOf`/`oneOf` branches that only carry `required`, either on
+/// the body itself or on its `allOf` members. Groups with a branch requiring
+/// more than one field aren't representable as a single choice and are
+/// skipped.
+fn body_required_one_of(
+    request_body: &Option<OpenApiRequestBody>,
+    component_schemas: &HashMap<String, OpenApiSchemaObject>,
+) -> Vec<Vec<String>> {
+    let Some(content) = request_body.as_ref().and_then(|b| b.content.as_ref()) else {
+        return Vec::new();
+    };
+    let Some(schema) = ["application/json", "application/x-www-form-urlencoded"]
+        .iter()
+        .find_map(|ct| content.get(*ct).and_then(|m| m.schema.as_ref()))
+    else {
+        return Vec::new();
+    };
+    let schema = match &schema.schema_ref {
+        Some(r) => match component_schemas
+            .get(&strip_ref_prefix(r))
+            .and_then(|s| resolve_ref_chain(s, component_schemas))
+        {
+            Some(resolved) => resolved,
+            None => return Vec::new(),
+        },
+        None => schema,
+    };
+    let group = |branches: &[OpenApiSchemaObject]| -> Option<Vec<String>> {
+        if branches.len() < 2 {
+            return None;
+        }
+        branches
+            .iter()
+            .map(|b| {
+                (b.required.len() == 1 && b.properties.is_empty() && b.schema_ref.is_none())
+                    .then(|| b.required[0].clone())
+            })
+            .collect()
+    };
+    std::iter::once(schema)
+        .chain(schema.all_of.iter())
+        .flat_map(|s| [group(&s.any_of), group(&s.one_of)])
+        .flatten()
+        .collect()
+}
+
+/// The first value of an `example` / `examples` pair: `examples` may be a
+/// list, a map of named `{value: ...}` entries, or a single value.
+fn first_example(
+    example: Option<&serde_yaml::Value>,
+    examples: Option<&serde_yaml::Value>,
+) -> Option<serde_json::Value> {
+    let value = match (example, examples) {
+        (Some(e), _) => e,
+        (None, Some(serde_yaml::Value::Sequence(list))) => list.first()?,
+        (None, Some(serde_yaml::Value::Mapping(named))) => match named.iter().next() {
+            Some((_, serde_yaml::Value::Mapping(entry))) if entry.contains_key("value") => {
+                entry.get("value")?
+            }
+            _ => examples?,
+        },
+        (None, Some(single)) => single,
+        (None, None) => return None,
+    };
+    yaml_value_to_json(value).filter(|v| !v.is_null())
+}
+
+fn resolve_schema<'a>(
+    schema: &'a OpenApiSchemaObject,
+    component_schemas: &'a HashMap<String, OpenApiSchemaObject>,
+) -> Option<&'a OpenApiSchemaObject> {
+    match &schema.schema_ref {
+        Some(r) => component_schemas
+            .get(&strip_ref_prefix(r))
+            .and_then(|s| resolve_ref_chain(s, component_schemas)),
+        None => Some(schema),
+    }
+}
+
+/// Fill [`MethodParameter::example`] on body fields: first from each
+/// property's own `example`/`examples`, then from the request body's first
+/// named example (`content.<type>.examples`), which is where specs most often
+/// put realistic values.
+fn attach_body_examples(
+    request_body: &Option<OpenApiRequestBody>,
+    params: &mut HashMap<String, MethodParameter>,
+    component_schemas: &HashMap<String, OpenApiSchemaObject>,
+) {
+    let Some(media) = request_body
+        .as_ref()
+        .and_then(|b| b.content.as_ref())
+        .and_then(|c| {
+            ["application/json", "application/x-www-form-urlencoded"]
+                .iter()
+                .find_map(|ct| c.get(*ct))
+        })
+    else {
+        return;
+    };
+    if let Some(schema) = media.schema.as_ref() {
+        property_examples(schema, component_schemas, "", 0, params);
+    }
+    // Later named examples fill fields the first one leaves out, e.g. the
+    // `messagingServiceSid` variant of a send-message body.
+    let bodies: Vec<&serde_yaml::Value> = match (&media.example, &media.examples) {
+        (Some(e), _) => vec![e],
+        (None, Some(serde_yaml::Value::Mapping(named))) => named
+            .values()
+            .map(|entry| match entry {
+                serde_yaml::Value::Mapping(m) if m.contains_key("value") => &m["value"],
+                other => other,
+            })
+            .collect(),
+        (None, Some(serde_yaml::Value::Sequence(list))) => list.iter().collect(),
+        (None, Some(single)) => vec![single],
+        (None, None) => Vec::new(),
+    };
+    for body in bodies.into_iter().filter_map(yaml_value_to_json) {
+        body_value_examples(&body, "", params);
+    }
+}
+
+fn property_examples(
+    schema: &OpenApiSchemaObject,
+    component_schemas: &HashMap<String, OpenApiSchemaObject>,
+    prefix: &str,
+    depth: u8,
+    params: &mut HashMap<String, MethodParameter>,
+) {
+    if depth > MAX_BODY_DEPTH {
+        return;
+    }
+    let Some(schema) = resolve_schema(schema, component_schemas) else {
+        return;
+    };
+    for part in std::iter::once(schema).chain(schema.all_of.iter()) {
+        let Some(part) = resolve_schema(part, component_schemas) else {
+            continue;
+        };
+        for (name, prop) in &part.properties {
+            let key = if prefix.is_empty() {
+                name.clone()
+            } else {
+                format!("{prefix}.{name}")
+            };
+            let resolved = resolve_schema(prop, component_schemas);
+            if let Some(param) = params.get_mut(&key).filter(|p| p.example.is_none()) {
+                param.example = first_example(prop.example.as_ref(), prop.examples.as_ref())
+                    .or_else(|| {
+                        resolved
+                            .and_then(|r| first_example(r.example.as_ref(), r.examples.as_ref()))
+                    });
+            }
+            if let Some(nested) =
+                resolved.filter(|r| !r.properties.is_empty() || !r.all_of.is_empty())
+            {
+                property_examples(nested, component_schemas, &key, depth + 1, params);
+            }
+        }
+    }
+}
+
+fn body_value_examples(
+    value: &serde_json::Value,
+    prefix: &str,
+    params: &mut HashMap<String, MethodParameter>,
+) {
+    let serde_json::Value::Object(fields) = value else {
+        return;
+    };
+    for (name, field) in fields {
+        let key = if prefix.is_empty() {
+            name.clone()
+        } else {
+            format!("{prefix}.{name}")
+        };
+        if field.is_object() {
+            body_value_examples(field, &key, params);
+        } else if let Some(param) = params.get_mut(&key).filter(|p| p.example.is_none()) {
+            param.example = Some(field.clone()).filter(|v| !v.is_null());
+        }
+    }
+}
+
 fn extract_request_body(
     request_body: &Option<OpenApiRequestBody>,
     operation_id: &str,
@@ -3756,6 +4189,230 @@ fn select_response_content_type(
 /// response-level `$ref`s against `components.responses`, picks the best
 /// content type, and returns the schema reference. Inline schemas are
 /// registered in `schemas` under a synthetic `{operation_id}_response` name.
+/// `x-twilio.defaultOutputProperties`: the fields `table` output shows by
+/// default when the CLI configures a field picker.
+fn default_output_properties(raw: Option<&serde_yaml::Value>) -> Option<Vec<String>> {
+    let fields: Vec<String> = raw?
+        .get("defaultOutputProperties")?
+        .as_sequence()?
+        .iter()
+        .filter_map(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .collect();
+    (!fields.is_empty()).then_some(fields)
+}
+
+/// The object shape of a schema or property, for [`response_record_fields`].
+enum RecordShape<'a> {
+    Fields(BTreeMap<&'a str, &'a JsonSchemaProperty>),
+    /// An object whose keys the schema doesn't pin down.
+    Open,
+    /// A scalar or array.
+    NotObject,
+}
+
+#[derive(Clone, Copy)]
+struct SchemaView<'a> {
+    schema_type: Option<&'a str>,
+    schema_ref: Option<&'a str>,
+    properties: &'a HashMap<String, JsonSchemaProperty>,
+    items: Option<&'a JsonSchemaProperty>,
+    all_of: &'a [JsonSchemaProperty],
+    one_of: &'a [JsonSchemaProperty],
+    any_of: &'a [JsonSchemaProperty],
+    is_union: bool,
+    has_additional: bool,
+}
+
+impl<'a> From<&'a JsonSchema> for SchemaView<'a> {
+    fn from(s: &'a JsonSchema) -> Self {
+        Self {
+            schema_type: s.schema_type.as_deref(),
+            schema_ref: s.schema_ref.as_deref(),
+            properties: &s.properties,
+            items: s.items.as_deref(),
+            all_of: &s.all_of,
+            one_of: &s.one_of,
+            any_of: &s.any_of,
+            is_union: !s.one_of.is_empty() || !s.any_of.is_empty(),
+            has_additional: s.additional_properties.is_some(),
+        }
+    }
+}
+
+impl<'a> From<&'a JsonSchemaProperty> for SchemaView<'a> {
+    fn from(s: &'a JsonSchemaProperty) -> Self {
+        Self {
+            schema_type: s.prop_type.as_deref(),
+            schema_ref: s.schema_ref.as_deref(),
+            properties: &s.properties,
+            items: s.items.as_deref(),
+            all_of: &s.all_of,
+            one_of: &s.one_of,
+            any_of: &s.any_of,
+            is_union: !s.one_of.is_empty() || !s.any_of.is_empty(),
+            has_additional: s.additional_properties.is_some(),
+        }
+    }
+}
+
+const MAX_SCHEMA_DEPTH: usize = 16;
+
+/// Follow `$ref`s to the schema that actually describes the value.
+fn resolve_view<'a>(
+    schemas: &'a HashMap<String, JsonSchema>,
+    mut view: SchemaView<'a>,
+) -> Option<SchemaView<'a>> {
+    for _ in 0..MAX_SCHEMA_DEPTH {
+        let Some(name) = view.schema_ref else {
+            return Some(view);
+        };
+        view = schemas.get(name)?.into();
+    }
+    None
+}
+
+fn record_shape<'a>(
+    schemas: &'a HashMap<String, JsonSchema>,
+    view: SchemaView<'a>,
+    depth: usize,
+) -> RecordShape<'a> {
+    let Some(view) = (depth < MAX_SCHEMA_DEPTH)
+        .then(|| resolve_view(schemas, view))
+        .flatten()
+    else {
+        return RecordShape::Open;
+    };
+    if view.is_union || view.has_additional {
+        return RecordShape::Open;
+    }
+    if view.properties.is_empty() && view.all_of.is_empty() {
+        return match view.schema_type {
+            Some("string" | "integer" | "number" | "boolean" | "array") => RecordShape::NotObject,
+            _ if view.items.is_some() => RecordShape::NotObject,
+            _ => RecordShape::Open,
+        };
+    }
+    let mut fields: BTreeMap<&str, &JsonSchemaProperty> = view
+        .properties
+        .iter()
+        .map(|(k, v)| (k.as_str(), v))
+        .collect();
+    for branch in view.all_of {
+        match record_shape(schemas, branch.into(), depth + 1) {
+            RecordShape::Fields(more) => fields.extend(more),
+            RecordShape::Open => return RecordShape::Open,
+            RecordShape::NotObject => {}
+        }
+    }
+    RecordShape::Fields(fields)
+}
+
+enum ArrayItems<'a> {
+    Items(&'a JsonSchemaProperty),
+    /// Might be an array, but the element schema can't be pinned down.
+    Unknown,
+    NotArray,
+}
+
+/// Element schema of an array-typed value, looking through `allOf`, and
+/// through `oneOf`/`anyOf` when no branch can be an array.
+fn array_items<'a>(
+    schemas: &'a HashMap<String, JsonSchema>,
+    view: SchemaView<'a>,
+    depth: usize,
+) -> ArrayItems<'a> {
+    let Some(view) = (depth < MAX_SCHEMA_DEPTH)
+        .then(|| resolve_view(schemas, view))
+        .flatten()
+    else {
+        return ArrayItems::Unknown;
+    };
+    if let Some(items) = view.items {
+        return ArrayItems::Items(items);
+    }
+    for branch in view.all_of {
+        match array_items(schemas, branch.into(), depth + 1) {
+            ArrayItems::NotArray => {}
+            found => return found,
+        }
+    }
+    let can_be_array = view
+        .one_of
+        .iter()
+        .chain(view.any_of)
+        .any(|b| !matches!(array_items(schemas, b.into(), depth + 1), ArrayItems::NotArray));
+    if can_be_array {
+        ArrayItems::Unknown
+    } else {
+        ArrayItems::NotArray
+    }
+}
+
+/// The field names `--properties` can pick for an operation whose response
+/// is the `response` schema: a record's own fields, or for a list envelope
+/// (`{meta, messages: [...]}`) the fields of the listed records, since the
+/// picker applies to each one. `return_value` (`x-fern-sdk-return-value`) is
+/// walked first. `None` when any part of that is left open by the schema.
+fn response_record_fields(
+    schemas: &HashMap<String, JsonSchema>,
+    response: &str,
+    return_value: Option<&str>,
+) -> Option<crate::table_columns::KnownFields> {
+    let names = |fields: BTreeMap<&str, &JsonSchemaProperty>| -> BTreeSet<String> {
+        fields.keys().map(|k| k.to_string()).collect()
+    };
+    let mut view: SchemaView<'_> = schemas.get(response)?.into();
+    for segment in return_value.into_iter().flat_map(|p| p.split('.')) {
+        let RecordShape::Fields(fields) = record_shape(schemas, view, 0) else {
+            return None;
+        };
+        view = (*fields.get(segment)?).into();
+    }
+    match array_items(schemas, view, 0) {
+        ArrayItems::Items(items) => {
+            return match record_shape(schemas, items.into(), 0) {
+                RecordShape::Fields(fields) => Some(crate::table_columns::KnownFields {
+                    fields: names(fields).into_iter().collect(),
+                    envelope: Vec::new(),
+                }),
+                RecordShape::Open | RecordShape::NotObject => None,
+            };
+        }
+        ArrayItems::Unknown => return None,
+        ArrayItems::NotArray => {}
+    }
+    let RecordShape::Fields(top) = record_shape(schemas, view, 0) else {
+        return None;
+    };
+    let mut listed: BTreeSet<String> = BTreeSet::new();
+    for prop in top.values() {
+        let items = match array_items(schemas, (*prop).into(), 0) {
+            ArrayItems::Items(items) => items,
+            ArrayItems::Unknown => return None,
+            ArrayItems::NotArray => continue,
+        };
+        match record_shape(schemas, items.into(), 0) {
+            RecordShape::Fields(fields) => listed.extend(names(fields)),
+            RecordShape::Open => return None,
+            RecordShape::NotObject => {}
+        }
+    }
+    let own = names(top);
+    if listed.is_empty() {
+        return Some(crate::table_columns::KnownFields {
+            fields: own.into_iter().collect(),
+            envelope: Vec::new(),
+        });
+    }
+    Some(crate::table_columns::KnownFields {
+        envelope: own.difference(&listed).cloned().collect(),
+        fields: listed.into_iter().collect(),
+    })
+}
+
 fn extract_response(
     responses: &HashMap<String, OpenApiResponseOrRef>,
     operation_id: &str,
@@ -3970,6 +4627,34 @@ fn classify_multipart_property_at_depth(
     (false, None)
 }
 
+/// The sole required property of an object schema, when it is a string —
+/// `email` on `EmailAddr: {required: [email], properties: {email, name}}`.
+/// See [`MethodParameter::shorthand_field`].
+fn sole_required_string_field(
+    schema: &OpenApiSchemaObject,
+    component_schemas: &HashMap<String, OpenApiSchemaObject>,
+) -> Option<String> {
+    let resolved = resolve_ref_chain(schema, component_schemas)?;
+    let resolved = recognize_nullable_composite(resolved, component_schemas).unwrap_or(resolved);
+    if resolved.schema_type() != Some("object") || !resolved.all_of.is_empty() {
+        return None;
+    }
+    let [field] = resolved.required.as_slice() else {
+        return None;
+    };
+    let prop = resolved.properties.get(field)?;
+    let prop = resolve_ref_chain(prop, component_schemas)?;
+    (prop.schema_type() == Some("string")).then(|| field.clone())
+}
+
+/// [`sole_required_string_field`] of an array schema's element.
+fn array_item_shorthand_field(
+    schema: &OpenApiSchemaObject,
+    component_schemas: &HashMap<String, OpenApiSchemaObject>,
+) -> Option<String> {
+    sole_required_string_field(schema.items.as_deref()?, component_schemas)
+}
+
 /// Element type of an array schema, resolved through `$ref` and through a
 /// nullable composition on the items. `None` for a non-array, an untyped
 /// element, or a plain string element — the caller treats `None` as "string",
@@ -3981,6 +4666,8 @@ fn array_item_type(
     let items = schema.items.as_deref()?;
     let resolved = resolve_ref_chain(items, component_schemas)
         .or_else(|| recognize_nullable_composite(items, component_schemas))?;
+    let resolved =
+        recognize_single_branch_composite(resolved, component_schemas).unwrap_or(resolved);
     match resolved.schema_type() {
         // An `allOf` / property-bag element has no `type` of its own but is
         // object-shaped — the inheritance idiom.
@@ -4211,6 +4898,33 @@ fn recognize_nullable_composite<'a>(
     obj: &'a OpenApiSchemaObject,
     component_schemas: &'a HashMap<String, OpenApiSchemaObject>,
 ) -> Option<&'a OpenApiSchemaObject> {
+    match sole_composite_branch(obj, component_schemas)? {
+        (resolved, 1) => Some(resolved),
+        _ => None,
+    }
+}
+
+/// Recognize `anyOf`/`oneOf` with exactly one branch, no null sentinel, that
+/// resolves to a composite type — `oneOf: [$ref: Model]`, a common wrapper
+/// some spec generators emit around every `$ref`. Unlike
+/// [`recognize_nullable_composite`] the field stays non-nullable.
+fn recognize_single_branch_composite<'a>(
+    obj: &'a OpenApiSchemaObject,
+    component_schemas: &'a HashMap<String, OpenApiSchemaObject>,
+) -> Option<&'a OpenApiSchemaObject> {
+    match sole_composite_branch(obj, component_schemas)? {
+        (resolved, 0) => Some(resolved),
+        _ => None,
+    }
+}
+
+/// The single non-null composite branch of an `anyOf`/`oneOf`, with the number
+/// of null-sentinel branches beside it. `None` for a true union (more than one
+/// non-null branch) or a scalar branch.
+fn sole_composite_branch<'a>(
+    obj: &'a OpenApiSchemaObject,
+    component_schemas: &'a HashMap<String, OpenApiSchemaObject>,
+) -> Option<(&'a OpenApiSchemaObject, usize)> {
     let branches: &[OpenApiSchemaObject] = if !obj.one_of.is_empty() {
         &obj.one_of
     } else if !obj.any_of.is_empty() {
@@ -4234,15 +4948,14 @@ fn recognize_nullable_composite<'a>(
         composite = Some(resolve_ref_chain(branch, component_schemas)?);
     }
 
-    if null_count != 1 {
-        return None;
-    }
     let resolved = composite?;
     match resolved.schema_type() {
-        Some("object") | Some("array") => Some(resolved),
+        Some("object") | Some("array") => Some((resolved, null_count)),
         // An `allOf` composition with properties is object-shaped even
         // without a `type` keyword (the inheritance idiom).
-        None if !resolved.all_of.is_empty() || !resolved.properties.is_empty() => Some(resolved),
+        None if !resolved.all_of.is_empty() || !resolved.properties.is_empty() => {
+            Some((resolved, null_count))
+        }
         _ => None,
     }
 }
@@ -4517,6 +5230,10 @@ fn flatten_body_params_prefix(
                                     .description
                                     .clone()
                                     .or_else(|| resolved.description.clone()),
+                                shorthand_field: sole_required_string_field(
+                                    resolved,
+                                    component_schemas,
+                                ),
                                 ..Default::default()
                             },
                         );
@@ -4563,11 +5280,20 @@ fn flatten_body_params_prefix(
                 // nullable *composite* union (`anyOf: [$ref Model, null]`)
                 // promotes to the wrapped object/array instead; see ADR-0010.
                 let promoted_scalar = recognize_nullable_union(resolved, component_schemas);
-                let promoted_composite = if promoted_scalar.is_some() {
+                let nullable_composite = if promoted_scalar.is_some() {
                     None
                 } else {
                     recognize_nullable_composite(resolved, component_schemas)
                 };
+                let promoted_composite = nullable_composite.or_else(|| {
+                    promoted_scalar
+                        .is_none()
+                        .then(|| recognize_single_branch_composite(resolved, component_schemas))
+                        .flatten()
+                });
+                // OpenAPI 3.0 `nullable: true` next to a one-option wrapper.
+                let composite_nullable = nullable_composite.is_some()
+                    || (promoted_composite.is_some() && resolved.is_nullable());
                 let effective = promoted_composite.unwrap_or(resolved);
                 let is_array = effective.schema_type() == Some("array");
                 // Parity with a bare `$ref` to the same object: emit the
@@ -4600,8 +5326,10 @@ fn flatten_body_params_prefix(
                                 description: prop
                                     .description
                                     .clone()
+                                    .or_else(|| resolved.description.clone())
                                     .or_else(|| inner.description.clone()),
-                                nullable: true,
+                                shorthand_field: sole_required_string_field(inner, component_schemas),
+                                nullable: composite_nullable,
                                 ..Default::default()
                             },
                         );
@@ -4647,9 +5375,16 @@ fn flatten_body_params_prefix(
                         } else {
                             None
                         },
+                        shorthand_field: if is_array {
+                            array_item_shorthand_field(effective, component_schemas)
+                        } else if promoted_composite.is_some() {
+                            sole_required_string_field(effective, component_schemas)
+                        } else {
+                            None
+                        },
                         nullable: is_scalar_nullable(resolved)
                             || promoted_scalar.is_some()
-                            || promoted_composite.is_some(),
+                            || composite_nullable,
                         ..Default::default()
                     },
                 );
@@ -4677,6 +5412,7 @@ fn flatten_body_params_prefix(
                         required: false,
                         required_by_spec: required.contains(name.as_str()),
                         description: prop.description.clone(),
+                        shorthand_field: sole_required_string_field(prop, component_schemas),
                         ..Default::default()
                     },
                 );
@@ -4723,11 +5459,20 @@ fn flatten_body_params_prefix(
         // `anyOf: [{...object/array...}, null]` — pydantic's `Optional[T]`.
         // Promote to the wrapped composite so the value is coerced as JSON
         // rather than sent as an escaped string; see ADR-0010.
-        let promoted_composite = if promoted_scalar.is_some() {
+        let nullable_composite = if promoted_scalar.is_some() {
             None
         } else {
             recognize_nullable_composite(prop, component_schemas)
         };
+        let promoted_composite = nullable_composite.or_else(|| {
+            promoted_scalar
+                .is_none()
+                .then(|| recognize_single_branch_composite(prop, component_schemas))
+                .flatten()
+        });
+        // OpenAPI 3.0 `nullable: true` next to a one-option wrapper.
+        let composite_nullable = nullable_composite.is_some()
+            || (promoted_composite.is_some() && prop.is_nullable());
         let effective = promoted_composite.unwrap_or(prop);
         let is_array = effective.schema_type() == Some("array");
         // Parity with a bare `$ref` to the same object: emit the
@@ -4757,7 +5502,8 @@ fn flatten_body_params_prefix(
                             .description
                             .clone()
                             .or_else(|| inner.description.clone()),
-                        nullable: true,
+                        shorthand_field: sole_required_string_field(inner, component_schemas),
+                        nullable: composite_nullable,
                         ..Default::default()
                     },
                 );
@@ -4797,9 +5543,16 @@ fn flatten_body_params_prefix(
                 } else {
                     None
                 },
+                shorthand_field: if is_array {
+                    array_item_shorthand_field(effective, component_schemas)
+                } else if promoted_composite.is_some() {
+                    sole_required_string_field(effective, component_schemas)
+                } else {
+                    None
+                },
                 nullable: is_scalar_nullable(prop)
                     || promoted_scalar.is_some()
-                    || promoted_composite.is_some(),
+                    || composite_nullable,
                 ..Default::default()
             },
         );
@@ -5446,6 +6199,111 @@ paths:
         assert!(customers.methods.contains_key("list"), "method should be `list` after strip");
     }
 
+    const OPERATION_ID_NAMING_SPEC: &str = r#"
+openapi: "3.0.0"
+info: { title: T, version: "1.0" }
+servers: [{ url: "https://x.com" }]
+paths:
+  /Services/{sid}/AccessTokens:
+    post:
+      tags: [AccessToken]
+      operationId: CreateAccessToken
+      responses: { "200": { description: ok } }
+  /Services/{sid}/Entities/{identity}/Factors:
+    post:
+      tags: [NewFactor]
+      operationId: CreateNewFactor
+      responses: { "200": { description: ok } }
+  /Templates:
+    get:
+      tags: [Template]
+      operationId: ListVerificationTemplate
+      responses: { "200": { description: ok } }
+  /customers:
+    get:
+      tags: [Customers]
+      operationId: customersList
+      responses: { "200": { description: ok } }
+  /health:
+    get:
+      tags: [System]
+      operationId: health
+      responses: { "200": { description: ok } }
+  /orders:
+    get:
+      x-fern-sdk-group-name: [store, orders]
+      operationId: listOrders
+      responses: { "200": { description: ok } }
+  /drafts:
+    post:
+      tags: [Drafts]
+      operationId: createDraft
+      x-fern-sdk-method-name: draft
+      responses: { "200": { description: ok } }
+"#;
+
+    #[test]
+    fn test_operation_id_naming_splits_verb_and_noun() {
+        let doc = load_openapi_spec_with_naming(OPERATION_ID_NAMING_SPEC, "t", CommandNaming::OperationId).unwrap();
+        assert!(doc.resources["access-token"].methods.contains_key("create"));
+        // The tag (`NewFactor`) is ignored; the operationId decides the noun.
+        assert!(doc.resources["new-factor"].methods.contains_key("create"));
+        assert!(doc.resources["verification-template"].methods.contains_key("list"));
+        assert!(!doc.resources.contains_key("template"));
+        // The first word is always the verb, even when it repeats the tag.
+        assert!(doc.resources["list"].methods.contains_key("customers"));
+    }
+
+    #[test]
+    fn test_operation_id_naming_falls_back_and_respects_extensions() {
+        let doc = load_openapi_spec_with_naming(OPERATION_ID_NAMING_SPEC, "t", CommandNaming::OperationId).unwrap();
+        // Single-word operationId has no noun: default tag-based naming.
+        assert!(doc.resources["system"].methods.contains_key("health"));
+        // Explicit group-name keeps the default method derivation.
+        assert!(doc.resources["store"].resources["orders"].methods.contains_key("list-orders"));
+        // Explicit method-name wins over the verb; the noun still groups it.
+        assert!(doc.resources["draft"].methods.contains_key("draft"));
+    }
+
+    #[test]
+    fn test_operation_id_naming_marks_trailing_path_param_positional() {
+        let yaml = r#"
+openapi: "3.0.0"
+info: { title: T, version: "1.0" }
+servers: [{ url: "https://x.com" }]
+paths:
+  /Services/{ServiceSid}/Buckets/{Sid}:
+    get:
+      operationId: FetchBucket
+      parameters:
+        - { name: ServiceSid, in: path, required: true, schema: { type: string } }
+        - { name: Sid, in: path, required: true, schema: { type: string } }
+      responses: { "200": { description: ok } }
+  /Services/{ServiceSid}/Buckets:
+    get:
+      operationId: ListBucket
+      parameters:
+        - { name: ServiceSid, in: path, required: true, schema: { type: string } }
+      responses: { "200": { description: ok } }
+"#;
+        let doc = load_openapi_spec_with_naming(yaml, "t", CommandNaming::OperationId).unwrap();
+        let bucket = &doc.resources["bucket"];
+        let fetch = &bucket.methods["fetch"].parameters;
+        assert!(fetch["Sid"].positional);
+        assert!(!fetch["ServiceSid"].positional);
+        assert!(!bucket.methods["list"].parameters["ServiceSid"].positional);
+        let default = load_openapi_spec(yaml, "t").unwrap();
+        assert!(!default.resources["services"].methods["fetch-bucket"].parameters["Sid"].positional);
+    }
+
+    #[test]
+    fn test_default_naming_unchanged() {
+        let doc = load_openapi_spec(OPERATION_ID_NAMING_SPEC, "t").unwrap();
+        assert!(doc.resources["access-token"].methods.contains_key("create-access-token"));
+        assert!(doc.resources["new-factor"].methods.contains_key("create-new-factor"));
+        assert!(doc.resources["customers"].methods.contains_key("list"));
+    }
+
     #[test]
     fn test_method_name_keeps_operation_id_when_no_tag_overlap() {
         // BigCommerce-shape: operationId doesn't start with tag → method
@@ -5698,6 +6556,108 @@ paths:
             !list.has_binary_response,
             "JSON-only 2xx must NOT flip has_binary_response on"
         );
+    }
+
+    #[test]
+    fn test_accept_lists_declared_error_media_types_after_json() {
+        // Twilio's DELETE /v1/ApiKeys/{id}: a body-less 204 and
+        // `application/problem+json` errors. Its gateway rejects
+        // `Accept: application/json` alone (400) and
+        // `application/problem+json` alone (406).
+        let yaml = r##"
+openapi: "3.0.0"
+info: { title: T, version: "1.0" }
+servers: [{ url: "https://x.com" }]
+paths:
+  /keys/{id}:
+    delete:
+      x-fern-sdk-group-name: keys
+      x-fern-sdk-method-name: remove
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: deleted }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429":
+          description: slow down
+          content:
+            application/problem+json:
+              schema: { type: object }
+  /keys:
+    get:
+      x-fern-sdk-group-name: keys
+      x-fern-sdk-method-name: list
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema: { type: object }
+    post:
+      x-fern-sdk-group-name: keys
+      x-fern-sdk-method-name: create
+      responses:
+        "201":
+          description: ok
+          content:
+            application/json:
+              schema: { type: object }
+        default:
+          description: error
+          content:
+            application/problem+json:
+              schema: { type: object }
+            Application/Problem+JSON:
+              schema: { type: object }
+            'application/xml; profile="https://Example.com/V1"':
+              schema: { type: object }
+            "application/json; charset=utf-8":
+              schema: { type: object }
+            application/jsonl:
+              schema: { type: object }
+components:
+  responses:
+    NotFound:
+      description: not found
+      content:
+        application/problem+json:
+          schema: { type: object }
+"##;
+        let doc = load_openapi_spec(yaml, "t").unwrap();
+        let methods = &doc.resources["keys"].methods;
+        assert_eq!(
+            methods["remove"].accept.as_deref(),
+            Some("application/json, application/problem+json;q=0.9")
+        );
+        assert_eq!(
+            methods["create"].accept.as_deref(),
+            Some(
+                "application/json, application/json; charset=utf-8, \
+                 application/jsonl;q=0.9, Application/Problem+JSON;q=0.9, \
+                 application/xml; profile=\"https://Example.com/V1\";q=0.9"
+            )
+        );
+        assert_eq!(methods["list"].accept, None, "JSON-only keeps the default");
+    }
+
+    #[test]
+    fn test_accept_none_when_no_response_declares_content() {
+        let yaml = r#"
+openapi: "3.0.0"
+info: { title: T, version: "1.0" }
+servers: [{ url: "https://x.com" }]
+paths:
+  /things/{id}:
+    delete:
+      x-fern-sdk-group-name: things
+      x-fern-sdk-method-name: remove
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: deleted }
+"#;
+        let doc = load_openapi_spec(yaml, "t").unwrap();
+        assert_eq!(doc.resources["things"].methods["remove"].accept, None);
     }
 
     #[test]
@@ -6760,6 +7720,87 @@ paths:
             limit.documentation_default_value,
             Some(serde_json::Value::Number(100.into())),
             "schema `default: 100` should round-trip as a JSON number on the documentation field"
+        );
+    }
+
+    #[test]
+    fn test_examples_reach_parameters_and_body_fields() {
+        let yaml = r##"openapi: 3.0.0
+info: {title: t, version: "1"}
+servers: [{url: "https://api.example.com"}]
+paths:
+  /v1/Messages/{sid}:
+    get:
+      operationId: fetchMessage
+      parameters:
+        - name: sid
+          in: path
+          required: true
+          schema: {type: string, pattern: "^(SM|MM)[0-9a-fA-F]{32}$"}
+        - name: page
+          in: query
+          examples: {first: {value: 2}}
+          schema: {type: integer}
+      responses: {"200": {description: ok}}
+  /v1/Messages:
+    post:
+      operationId: createMessage
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [to]
+              properties:
+                to: {type: string}
+                from: {type: string, example: "+15550001111"}
+                mediaUrl: {type: array, items: {type: string}}
+                messagingServiceSid: {type: string}
+                options:
+                  type: object
+                  properties:
+                    priority: {type: string}
+            examples:
+              create:
+                value:
+                  to: "+14155552345"
+                  from: "+19990000000"
+                  mediaUrl: ["https://example.com/a.jpg"]
+                  options: {priority: high}
+              viaService:
+                value:
+                  to: "+10000000000"
+                  messagingServiceSid: MGaaaa
+      responses: {"200": {description: ok}}
+"##;
+        let doc = load_openapi_spec(yaml, "t").unwrap();
+        let methods: Vec<_> = doc
+            .resources
+            .values()
+            .flat_map(|r| r.methods.values())
+            .collect();
+        let fetch = methods
+            .iter()
+            .find(|m| m.parameters.contains_key("sid"))
+            .unwrap();
+        assert_eq!(fetch.parameters["page"].example, Some(serde_json::json!(2)));
+        assert_eq!(fetch.parameters["sid"].example, None);
+        let create = methods
+            .iter()
+            .find(|m| m.parameters.contains_key("to"))
+            .unwrap();
+        let p = &create.parameters;
+        assert_eq!(p["to"].example, Some(serde_json::json!("+14155552345")));
+        // A property's own example wins over the whole-body example.
+        assert_eq!(p["from"].example, Some(serde_json::json!("+15550001111")));
+        assert_eq!(
+            p["mediaUrl"].example,
+            Some(serde_json::json!(["https://example.com/a.jpg"]))
+        );
+        assert_eq!(p["messagingServiceSid"].example, Some(serde_json::json!("MGaaaa")));
+        assert_eq!(
+            p["options.priority"].example,
+            Some(serde_json::json!("high"))
         );
     }
 
@@ -10199,6 +11240,30 @@ paths:
     // ------------------------------------------------------------------
 
     #[test]
+    fn test_operation_cli_table_parsed() {
+        let doc = parse_op_with_extra(
+            "      x-fern-cli-table:\n        columns:\n          - { header: NAME, path: name }\n          - { header: ROWS, path: stats.rows, align: right, maxWidth: 8 }",
+        );
+        let table = first_method(&doc, "things", "list")
+            .table
+            .as_ref()
+            .expect("x-fern-cli-table is parsed onto the method");
+        let headers: Vec<&str> = table.columns.iter().map(|c| c.header.as_str()).collect();
+        assert_eq!(headers, ["NAME", "ROWS"]);
+        assert_eq!(table.columns[1].path, "stats.rows");
+        assert_eq!(table.columns[1].max_width, Some(8));
+    }
+
+    #[test]
+    fn test_operation_cli_table_absent_or_invalid_is_none() {
+        let absent = parse_op_with_extra("");
+        assert!(first_method(&absent, "things", "list").table.is_none());
+        // A malformed extension must not fail the whole spec load.
+        let invalid = parse_op_with_extra("      x-fern-cli-table: { columns: [] }");
+        assert!(first_method(&invalid, "things", "list").table.is_none());
+    }
+
+    #[test]
     fn test_operation_return_value_absent_is_none() {
         let doc = parse_op_with_extra("");
         let m = first_method(&doc, "things", "list");
@@ -12165,6 +13230,26 @@ paths:
     }
 
     #[test]
+    fn test_string_constraints_lowered() {
+        let obj: OpenApiSchemaObject = serde_yaml::from_str(
+            r#"
+            type: string
+            minLength: 34
+            maxLength: 34.0
+            pattern: ^AP[0-9a-fA-F]{32}$
+            "#,
+        )
+        .unwrap();
+        let prop = convert_schema_property(&obj);
+        assert_eq!(prop.pattern.as_deref(), Some("^AP[0-9a-fA-F]{32}$"));
+        assert_eq!(prop.min_length, Some(34));
+        assert_eq!(prop.max_length, Some(34));
+        let schema = convert_schema_object(&obj);
+        assert_eq!(schema.pattern.as_deref(), Some("^AP[0-9a-fA-F]{32}$"));
+        assert_eq!(schema.min_length, Some(34));
+    }
+
+    #[test]
     fn test_examples_31_list() {
         let obj: OpenApiSchemaObject = serde_yaml::from_str(
             r#"
@@ -12594,6 +13679,96 @@ paths:
         assert_eq!(tags.param_type.as_deref(), Some("string"));
         assert!(tags.repeated, "nullable array must be a repeated flag");
         assert!(tags.nullable);
+    }
+
+    #[test]
+    fn test_single_branch_one_of_promotes_to_object() {
+        // `oneOf: [$ref]` with no null branch — a wrapper some spec generators
+        // put around every `$ref`. Without promotion `--from '{...}'` was sent
+        // as a string and rejected with "Expected object".
+        let schema: OpenApiSchemaObject = serde_yaml::from_str(
+            r#"
+            type: object
+            properties:
+              from:
+                oneOf:
+                  - $ref: '#/components/schemas/Addr'
+              to:
+                type: array
+                items:
+                  oneOf:
+                    - $ref: '#/components/schemas/Addr'
+              reply_to:
+                nullable: true
+                oneOf:
+                  - $ref: '#/components/schemas/Addr'
+            "#,
+        )
+        .unwrap();
+        let addr: OpenApiSchemaObject = serde_yaml::from_str(
+            r#"
+            type: object
+            properties:
+              address:
+                type: string
+            "#,
+        )
+        .unwrap();
+        let mut component_schemas = HashMap::new();
+        component_schemas.insert("Addr".to_string(), addr);
+        let params = flatten_body_params(&schema, &component_schemas, 0);
+        let from = params.get("from").expect("from flag should be emitted");
+        assert_eq!(from.param_type.as_deref(), Some("object"));
+        assert!(!from.nullable, "no null branch, so no null sentinel");
+        assert!(params.contains_key("from.address"), "dotted leaf flag");
+        let to = params.get("to").expect("to flag should be emitted");
+        assert!(to.repeated);
+        assert_eq!(to.item_type.as_deref(), Some("object"));
+        let reply_to = params.get("reply_to").expect("reply_to flag should be emitted");
+        assert_eq!(reply_to.param_type.as_deref(), Some("object"));
+        assert!(reply_to.nullable, "`nullable: true` on the wrapper keeps null");
+    }
+
+    #[test]
+    fn test_single_branch_one_of_component_keeps_wrapper_description() {
+        // `mapping: $ref Wrapper` where `Wrapper` is `oneOf: [$ref Inner]`: the
+        // flag's help comes from the schema the property points at, not the
+        // branch inside it, same as before the branch was unwrapped.
+        let schema: OpenApiSchemaObject = serde_yaml::from_str(
+            r#"
+            type: object
+            properties:
+              mapping:
+                $ref: '#/components/schemas/Wrapper'
+            "#,
+        )
+        .unwrap();
+        let wrapper: OpenApiSchemaObject = serde_yaml::from_str(
+            r#"
+            type: object
+            description: Where to map from.
+            oneOf:
+              - $ref: '#/components/schemas/Inner'
+            "#,
+        )
+        .unwrap();
+        let inner: OpenApiSchemaObject = serde_yaml::from_str(
+            r#"
+            type: object
+            description: Mapping from a dataset.
+            properties:
+              datasetId:
+                type: string
+            "#,
+        )
+        .unwrap();
+        let mut component_schemas = HashMap::new();
+        component_schemas.insert("Wrapper".to_string(), wrapper);
+        component_schemas.insert("Inner".to_string(), inner);
+        let params = flatten_body_params(&schema, &component_schemas, 0);
+        let mapping = params.get("mapping").expect("mapping flag should be emitted");
+        assert_eq!(mapping.description.as_deref(), Some("Where to map from."));
+        assert!(params.contains_key("mapping.datasetId"), "dotted leaf flag");
     }
 
     #[test]
@@ -13113,6 +14288,8 @@ components:
                     ..Default::default()
                 }),
                 encoding: HashMap::new(),
+                example: None,
+                examples: None,
             },
         );
         component_responses.insert(
@@ -13150,6 +14327,8 @@ components:
                     ..Default::default()
                 }),
                 encoding: HashMap::new(),
+                example: None,
+                examples: None,
             },
         );
 
@@ -13302,6 +14481,231 @@ components:
         assert!(
             doc.schemas.contains_key("Normal"),
             "Normal schema should be present",
+        );
+    }
+
+    #[test]
+    fn parse_spec_value_json_matches_yaml_parser() {
+        let json = r#"{"openapi":"3.0.0","info":{"title":"T","version":"1"},"paths":{"/a":{"get":{"operationId":"getA","parameters":[{"name":"n","in":"query","schema":{"type":"integer","default":3,"maximum":1.5e3}}],"responses":{"200":{"description":"ok"}}}}},"x-flag":true,"x-null":null}"#;
+        let fast = super::parse_spec_value(json).unwrap();
+        let slow: serde_yaml::Value = serde_yaml::from_str(json).unwrap();
+        assert_eq!(fast, slow);
+    }
+
+    #[test]
+    fn parse_spec_value_falls_back_to_yaml() {
+        let yaml = "openapi: 3.0.0\ninfo: {title: T, version: '1'}\npaths: {}\n";
+        let value = super::parse_spec_value(yaml).unwrap();
+        assert_eq!(value["openapi"], serde_yaml::Value::String("3.0.0".into()));
+    }
+
+    #[test]
+    fn test_shorthand_field_for_single_required_string_objects() {
+        let schema: OpenApiSchemaObject = serde_yaml::from_str(
+            r#"
+            type: object
+            properties:
+              from:
+                $ref: '#/components/schemas/EmailAddr'
+              to:
+                type: array
+                items:
+                  $ref: '#/components/schemas/EmailAddr'
+              content:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Content'
+            "#,
+        )
+        .unwrap();
+        let mut components = HashMap::new();
+        components.insert(
+            "EmailAddr".to_string(),
+            serde_yaml::from_str::<OpenApiSchemaObject>(
+                "type: object\nrequired: [email]\nproperties:\n  email:\n    type: string\n    format: email\n  name:\n    type: string\n",
+            )
+            .unwrap(),
+        );
+        components.insert(
+            "Content".to_string(),
+            serde_yaml::from_str::<OpenApiSchemaObject>(
+                "type: object\nrequired: [type, value]\nproperties:\n  type:\n    type: string\n  value:\n    type: string\n",
+            )
+            .unwrap(),
+        );
+        let params = flatten_body_params(&schema, &components, 0);
+        assert_eq!(params["from"].shorthand_field.as_deref(), Some("email"));
+        assert_eq!(params["to"].shorthand_field.as_deref(), Some("email"));
+        assert_eq!(params["content"].shorthand_field, None);
+    }
+
+    #[test]
+    fn test_body_required_one_of_reads_required_only_branches() {
+        let spec = r#"
+openapi: 3.0.0
+info: {title: t, version: "1"}
+paths:
+  /Messages:
+    post:
+      operationId: createMessage
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [To]
+              properties:
+                To: {type: string}
+                From: {type: string}
+                MessagingServiceSid: {type: string}
+                Body: {type: string}
+                MediaUrl: {type: array, items: {type: string}}
+              allOf:
+                - anyOf:
+                    - required: [From]
+                    - required: [MessagingServiceSid]
+                - anyOf:
+                    - required: [Body]
+                    - required: [MediaUrl]
+      responses:
+        "201": {description: ok}
+"#;
+        let doc = load_openapi_spec(spec, "t").unwrap();
+        let method = doc.resources.values().flat_map(|r| r.methods.values()).next().unwrap();
+        assert_eq!(
+            method.required_one_of,
+            vec![
+                vec!["From".to_string(), "MessagingServiceSid".to_string()],
+                vec!["Body".to_string(), "MediaUrl".to_string()],
+            ]
+        );
+    }
+
+
+    #[test]
+    fn default_output_properties_prefers_the_operation_over_the_path() {
+        let raw = |y: &str| serde_yaml::from_str::<serde_yaml::Value>(y).unwrap();
+        assert_eq!(
+            default_output_properties(Some(&raw("defaultOutputProperties: [sid, ' date_sent ', '']"))),
+            Some(vec!["sid".to_string(), "date_sent".to_string()])
+        );
+        assert_eq!(default_output_properties(Some(&raw("defaultOutputProperties: []"))), None);
+        assert_eq!(default_output_properties(Some(&raw("other: 1"))), None);
+        assert_eq!(default_output_properties(None), None);
+    }
+    fn response_fields_of(responses: &str, components: &str) -> Option<(Vec<String>, Vec<String>)> {
+        let yaml = format!(
+            r###"
+openapi: "3.0.0"
+info: {{ title: T, version: "1.0" }}
+servers: [{{ url: "https://x.com" }}]
+paths:
+  /things:
+    get:
+      x-fern-sdk-group-name: ["things"]
+      x-fern-sdk-method-name: list
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema:
+{responses}
+components:
+  schemas:
+    Message:
+      allOf:
+        - $ref: "#/components/schemas/Base"
+        - type: object
+          properties:
+            dateSent: {{ type: string }}
+            to: {{ type: string }}
+            tags: {{ type: array, items: {{ type: string }} }}
+    Base:
+      type: object
+      properties:
+        sid: {{ type: string }}
+{components}
+"###
+        );
+        let doc = load_openapi_spec(&yaml, "t").unwrap();
+        first_method(&doc, "things", "list")
+            .response_fields
+            .clone()
+            .map(|k| (k.fields, k.envelope))
+    }
+
+    #[test]
+    fn response_fields_cover_records_envelopes_and_lists() {
+        let strs = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            response_fields_of(r##"                $ref: "#/components/schemas/Message""##, ""),
+            Some((strs(&["dateSent", "sid", "tags", "to"]), vec![]))
+        );
+        assert_eq!(
+            response_fields_of(
+                r##"                type: object
+                properties:
+                  meta: { type: object, properties: { page: { type: integer } } }
+                  messages: { type: array, items: { $ref: "#/components/schemas/Message" } }"##,
+                ""
+            ),
+            Some((strs(&["dateSent", "sid", "tags", "to"]), strs(&["messages", "meta"])))
+        );
+        assert_eq!(
+            response_fields_of(
+                r##"                type: array
+                items: { $ref: "#/components/schemas/Message" }"##,
+                ""
+            ),
+            Some((strs(&["dateSent", "sid", "tags", "to"]), vec![]))
+        );
+        assert_eq!(
+            response_fields_of(
+                r##"                type: object
+                properties:
+                  status: { oneOf: [{ type: string }, { type: integer }] }
+                  messages: { allOf: [{ $ref: "#/components/schemas/MessageList" }] }"##,
+                r##"    MessageList:
+      type: array
+      items: { $ref: "#/components/schemas/Message" }"##
+            ),
+            Some((strs(&["dateSent", "sid", "tags", "to"]), strs(&["messages", "status"])))
+        );
+    }
+
+    #[test]
+    fn response_fields_are_unknown_for_open_schemas() {
+        assert_eq!(
+            response_fields_of("                { type: object, additionalProperties: true }", ""),
+            None
+        );
+        assert_eq!(
+            response_fields_of(r##"                $ref: "#/components/schemas/Either""##, r##"    Either:
+      oneOf:
+        - $ref: "#/components/schemas/Message"
+        - $ref: "#/components/schemas/Base""##),
+            None
+        );
+        assert_eq!(
+            response_fields_of(
+                "                type: object\n                properties:\n                  items: { type: array, items: { type: object } }",
+                ""
+            ),
+            None
+        );
+        assert_eq!(
+            response_fields_of(
+                r##"                type: object
+                properties:
+                  meta: { type: object, properties: { page: { type: integer } } }
+                  messages:
+                    oneOf:
+                      - { type: array, items: { $ref: "#/components/schemas/Message" } }
+                      - { type: "null" }"##,
+                ""
+            ),
+            None
         );
     }
 }

@@ -17,7 +17,7 @@
 //!     client
 //!         .api_keys
 //!         .get_api_keys(
-//!             &GetAPIKeysQueryRequest {
+//!             &GetApiKeysQueryRequest {
 //!                 ..Default::default()
 //!             },
 //!             None,

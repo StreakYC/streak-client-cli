@@ -13,6 +13,9 @@
 //!
 //! [hcf]: crate::auth::AuthProvider::has_credentials_for
 
+use crate::auth::credential::{
+    clear_keyring_read_failure, keyring_read_failure, KeyringReadFailure,
+};
 use crate::auth::provider::{AuthProvider, EndpointAuthMetadata};
 use crate::error::CliError;
 
@@ -32,10 +35,18 @@ pub fn handle_error_response<T>(
     provider: &dyn AuthProvider,
     endpoint: &EndpointAuthMetadata,
 ) -> Result<T, CliError> {
+    // `security: []` never carries credentials (e.g. a token-issuing endpoint),
+    // so a 401 there is about the request itself, not a missing token.
+    if endpoint.is_explicit_anonymous() {
+        return Err(parse_api_error(status, error_body));
+    }
+    let (has_credentials, read_failure) = probe_credentials(provider, endpoint);
     if status.as_u16() == 401 || status.as_u16() == 403 {
-        if !provider.has_credentials_for(endpoint) {
+        if !has_credentials {
             let hints = provider.credential_hints();
-            let message = if hints.is_empty() {
+            let message = if let Some(failure) = &read_failure {
+                keyring_read_failure_message(failure, "no credentials were sent")
+            } else if hints.is_empty() {
                 "Access denied. Authentication credentials are missing. \
                  Check that the configured auth source for this CLI \
                  (environment variable, --flag, or credential file) has a value set."
@@ -55,10 +66,22 @@ pub fn handle_error_response<T>(
         // `auth login`). ADR-0008 § 8e.
         // Only the sources that actually supplied something. Listing every
         // declared source named places the user had never configured.
-        let supplied = dedup_preserve_order(provider.populated_credential_hints());
-        if !supplied.is_empty() {
+        let populated = dedup_preserve_order(provider.populated_credential_hints_for(endpoint));
+        let mut sent = dedup_preserve_order(provider.sent_credential_hints(endpoint));
+        if sent.is_empty() {
+            sent = populated.clone();
+        }
+        if !sent.is_empty() {
             let base = parse_api_error(status, error_body);
-            return Err(decorate_with_source_hint(base, &supplied));
+            let unused: Vec<String> = if provider.shadows_credentials(endpoint) {
+                populated
+                    .into_iter()
+                    .filter(|h| !sent.contains(h))
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            return Err(decorate_with_source_hint(base, &sent, &unused));
         }
         return Err(parse_api_error(status, error_body));
     }
@@ -76,9 +99,9 @@ pub fn handle_error_response<T>(
     // This only *annotates* — the error keeps its class and exit code, because
     // the server, not the spec, is the authority on whether this endpoint
     // needed auth at all. Public endpoints must keep working.
-    if !provider.has_credentials_for(endpoint) {
+    if !has_credentials {
         let base = parse_api_error(status, error_body);
-        if let Some(note) = missing_credentials_note(provider) {
+        if let Some(note) = missing_credentials_note(provider, read_failure.as_ref()) {
             return Err(decorate_with_help(base, note));
         }
         return Err(base);
@@ -86,17 +109,104 @@ pub fn handle_error_response<T>(
     Err(parse_api_error(status, error_body))
 }
 
+/// Refuse to send a request the spec requires credentials for when none of
+/// its security requirements can be met.
+///
+/// Only fires when the operation declares concrete requirements (its own
+/// `security:` or the spec-level default). Undeclared operations and
+/// `security: []` still go out, as does an operation whose requirements
+/// include the empty object (`- {}`, "auth optional"). A CLI that declares no credential sources
+/// has nothing to point the user at, so it also sends and lets the server
+/// decide.
+pub fn ensure_credentials_for(
+    provider: &dyn AuthProvider,
+    endpoint: &EndpointAuthMetadata,
+) -> Result<(), CliError> {
+    let requires_auth = matches!(
+        &endpoint.security_requirements,
+        Some(reqs) if !reqs.is_empty() && reqs.iter().all(|req| !req.is_empty())
+    );
+    if !requires_auth {
+        return Ok(());
+    }
+    let (has_credentials, read_failure) = probe_credentials(provider, endpoint);
+    if has_credentials {
+        return Ok(());
+    }
+    let hints = dedup_preserve_order(provider.credential_hints());
+    if hints.is_empty() {
+        return Ok(());
+    }
+    if let Some(failure) = &read_failure {
+        return Err(CliError::Auth(keyring_read_failure_message(
+            failure,
+            "the request was not sent",
+        )));
+    }
+    Err(CliError::Auth(format!(
+        "Authentication credentials are missing, so the request was not sent. Set {}.",
+        hints.join(", ")
+    )))
+}
+
 /// Advice for a request that went out with no credentials at all, or `None`
 /// when the CLI declares no auth sources to point at.
-fn missing_credentials_note(provider: &dyn AuthProvider) -> Option<String> {
+fn missing_credentials_note(
+    provider: &dyn AuthProvider,
+    read_failure: Option<&KeyringReadFailure>,
+) -> Option<String> {
     let hints = dedup_preserve_order(provider.credential_hints());
     if hints.is_empty() {
         return None;
+    }
+    if let Some(failure) = read_failure {
+        return Some(keyring_read_failure_message(
+            failure,
+            "no credentials were sent",
+        ));
     }
     Some(format!(
         "No credentials were sent with this request. Set {}.",
         hints.join(", ")
     ))
+}
+
+/// Whether `provider` can authenticate `endpoint`, plus the keyring read that
+/// failed during the check, if one did.
+fn probe_credentials(
+    provider: &dyn AuthProvider,
+    endpoint: &EndpointAuthMetadata,
+) -> (bool, Option<KeyringReadFailure>) {
+    clear_keyring_read_failure();
+    if provider.has_credentials_for(endpoint) {
+        return (true, None);
+    }
+    (false, keyring_read_failure())
+}
+
+/// Explain that a saved credential exists but its store refused to hand it
+/// over (a denied or cancelled keychain prompt, a locked keyring). Telling the
+/// user to "set" it would send them to re-enter a credential they already have.
+fn keyring_read_failure_message(failure: &KeyringReadFailure, consequence: &str) -> String {
+    let credential = match failure.account.split_once('#') {
+        Some((_, profile)) if !profile.is_empty() => {
+            format!("the saved credential for profile `{profile}`")
+        }
+        _ => "the saved credential".to_string(),
+    };
+    if failure.backend == "macOS Keychain" {
+        format!(
+            "Couldn't read {credential} from the macOS Keychain (access was denied, or \
+             the Keychain is locked), so {consequence}. Run the command again, then click \
+             \"Always Allow\" or enter your Keychain password."
+        )
+    } else {
+        format!(
+            "Couldn't read {credential} from {}, so {consequence}. \
+             Unlock it and run the command again.",
+            failure.backend
+        )
+    }
 }
 
 /// Attach `note` as the error's `help`, leaving every other field alone.
@@ -133,26 +243,24 @@ fn decorate_with_help(err: CliError, note: String) -> CliError {
 /// Note for a request that carried credentials the server rejected.
 ///
 /// `hints` must be the *populated* sources, not every declared one. The
-/// shadowing advice is gated on more than one source actually holding a value,
-/// because that is the only situation in which shadowing is possible — gating
-/// it on the declared count meant any CLI with two auth schemes always told
-/// the user to go looking for a conflict that could not exist.
-fn decorate_with_source_hint(err: CliError, hints: &[String]) -> CliError {
-    let joined = hints.join(", ");
-    let note = if hints.len() > 1 {
-        format!(
-            "Credentials were supplied via: {joined}. More than one source has a \
-             value, so one may be shadowing another — run `auth status` to see \
-             which was used."
-        )
-    } else {
-        format!("Credentials were supplied via: {joined}.")
-    };
+/// `sent` are the sources of the credential the request carried; `unused` the
+/// others that hold a value, non-empty only when
+/// [`AuthProvider::shadows_credentials`] says one outranks another — a
+/// username and password from one keyring entry are two hints but one source.
+fn decorate_with_source_hint(err: CliError, sent: &[String], unused: &[String]) -> CliError {
+    let mut note = format!("Credentials were supplied via: {}.", sent.join(", "));
+    if !unused.is_empty() {
+        note.push_str(&format!(
+            " Also set but not used, so one may be shadowing another: {}. Run `auth status` \
+             to see which source each scheme uses.",
+            unused.join(", ")
+        ));
+    }
     decorate_with_help(err, note)
 }
 
 /// Deduplicate strings while preserving first-seen order.
-fn dedup_preserve_order(items: Vec<String>) -> Vec<String> {
+pub(crate) fn dedup_preserve_order(items: Vec<String>) -> Vec<String> {
     let mut seen = std::collections::HashSet::new();
     items
         .into_iter()
@@ -173,6 +281,59 @@ mod tests {
     use crate::auth::schemes::BearerAuthProvider;
     use serde_json::json;
 
+    fn requiring(schemes: &[&str]) -> EndpointAuthMetadata {
+        EndpointAuthMetadata::with_requirements(
+            schemes
+                .iter()
+                .map(|s| std::collections::HashMap::from([(s.to_string(), Vec::new())]))
+                .collect(),
+        )
+    }
+
+    #[test]
+    fn ensure_credentials_rejects_a_required_endpoint_with_no_credentials() {
+        std::env::remove_var("__FERN_TEST_ENSURE_UNSET");
+        let p = BearerAuthProvider::new(
+            "bearer",
+            AuthCredentialSource::from_env("__FERN_TEST_ENSURE_UNSET"),
+        );
+        match ensure_credentials_for(&p, &requiring(&["bearer"])).unwrap_err() {
+            CliError::Auth(msg) => {
+                assert!(msg.contains("request was not sent"), "got: {msg}");
+                assert!(msg.contains("__FERN_TEST_ENSURE_UNSET"), "got: {msg}");
+            }
+            other => panic!("expected Auth, got: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn ensure_credentials_allows_a_required_endpoint_with_credentials() {
+        let p = BearerAuthProvider::new("bearer", AuthCredentialSource::literal("t"));
+        assert!(ensure_credentials_for(&p, &requiring(&["bearer"])).is_ok());
+    }
+
+    #[test]
+    fn ensure_credentials_leaves_undeclared_anonymous_and_optional_endpoints_alone() {
+        std::env::remove_var("__FERN_TEST_ENSURE_OPTIONAL_UNSET");
+        let p = BearerAuthProvider::new(
+            "bearer",
+            AuthCredentialSource::from_env("__FERN_TEST_ENSURE_OPTIONAL_UNSET"),
+        );
+        assert!(ensure_credentials_for(&p, &EndpointAuthMetadata::unspecified()).is_ok());
+        assert!(ensure_credentials_for(&p, &EndpointAuthMetadata::explicit_anonymous()).is_ok());
+        let optional = EndpointAuthMetadata::with_requirements(vec![
+            std::collections::HashMap::from([("bearer".to_string(), Vec::new())]),
+            std::collections::HashMap::new(),
+        ]);
+        assert!(ensure_credentials_for(&p, &optional).is_ok());
+    }
+
+    #[test]
+    fn ensure_credentials_sends_when_the_cli_declares_no_sources() {
+        let p = BearerAuthProvider::new("bearer", AuthCredentialSource::Missing);
+        assert!(ensure_credentials_for(&p, &requiring(&["bearer"])).is_ok());
+    }
+
     #[test]
     fn friendly_when_provider_has_no_credentials_for_endpoint() {
         let p = BearerAuthProvider::new("bearer", AuthCredentialSource::Missing);
@@ -186,6 +347,27 @@ mod tests {
         match err {
             CliError::Auth(msg) => assert!(msg.contains("Access denied")),
             _ => panic!("Expected Auth"),
+        }
+    }
+
+    #[test]
+    fn passes_through_for_explicit_anonymous_endpoint() {
+        let p = BearerAuthProvider::new("bearer", AuthCredentialSource::Missing);
+        for status in [reqwest::StatusCode::UNAUTHORIZED, reqwest::StatusCode::NOT_FOUND] {
+            let err = handle_error_response::<()>(
+                status,
+                r#"{"error":{"code":401,"message":"invalid client","reason":"x"}}"#,
+                &p,
+                &EndpointAuthMetadata::explicit_anonymous(),
+            )
+            .unwrap_err();
+            match err {
+                CliError::Api { message, help, .. } => {
+                    assert_eq!(message, "invalid client");
+                    assert!(help.is_none(), "unexpected credential hint: {help:?}");
+                }
+                other => panic!("Expected Api, got {other:?}"),
+            }
         }
     }
 
@@ -564,6 +746,108 @@ mod tests {
         std::env::remove_var("__FERN_TEST_SHADOW_B");
     }
 
+    fn rejected_help(p: &dyn AuthProvider) -> String {
+        let err = handle_error_response::<()>(
+            reqwest::StatusCode::UNAUTHORIZED,
+            r#"{"code":20003,"message":"Authenticate"}"#,
+            p,
+            &EndpointAuthMetadata::unspecified(),
+        )
+        .unwrap_err();
+        match err {
+            CliError::Api { help, .. } => help.expect("credential source hint"),
+            other => panic!("expected Api, got: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn username_and_password_of_one_credential_are_not_shadowing() {
+        // Two hints, one credential: nothing can be outranking anything.
+        std::env::set_var("__FERN_TEST_ONE_CRED_USER", "AC1");
+        std::env::set_var("__FERN_TEST_ONE_CRED_PASS", "secret");
+        let p = crate::auth::schemes::BasicAuthProvider::new(
+            "basic",
+            AuthCredentialSource::from_env("__FERN_TEST_ONE_CRED_USER"),
+            AuthCredentialSource::from_env("__FERN_TEST_ONE_CRED_PASS"),
+        );
+        let help = rejected_help(&p);
+        assert!(help.contains("__FERN_TEST_ONE_CRED_USER"), "got: {help}");
+        assert!(help.contains("__FERN_TEST_ONE_CRED_PASS"), "got: {help}");
+        assert!(!help.contains("shadowing"), "got: {help}");
+        std::env::remove_var("__FERN_TEST_ONE_CRED_USER");
+        std::env::remove_var("__FERN_TEST_ONE_CRED_PASS");
+    }
+
+    #[test]
+    fn unset_oauth_env_vars_are_not_named_next_to_a_basic_credential() {
+        // Basic set, OAuth client credentials declared but never set: the
+        // OAuth provider used to name both of its env vars anyway, and the
+        // four hints then tripped the shadowing advice.
+        std::env::set_var("__FERN_TEST_MIX_USER", "AC1");
+        std::env::set_var("__FERN_TEST_MIX_PASS", "secret");
+        std::env::remove_var("__FERN_TEST_MIX_OAUTH_ID");
+        std::env::remove_var("__FERN_TEST_MIX_OAUTH_SECRET");
+        let basic: crate::auth::provider::DynAuthProvider =
+            std::sync::Arc::new(crate::auth::schemes::BasicAuthProvider::new(
+                "basic",
+                AuthCredentialSource::from_env("__FERN_TEST_MIX_USER"),
+                AuthCredentialSource::from_env("__FERN_TEST_MIX_PASS"),
+            ));
+        let oauth: crate::auth::provider::DynAuthProvider =
+            std::sync::Arc::new(crate::auth::oauth2::OAuth2TokenProvider::new(
+                "oauth",
+                "https://example.invalid/token",
+                crate::auth::oauth2::OAuth2Grant::ClientCredentials {
+                    client_id_env: "__FERN_TEST_MIX_OAUTH_ID".to_string(),
+                    client_secret_env: "__FERN_TEST_MIX_OAUTH_SECRET".to_string(),
+                    scope: None,
+                },
+            ));
+        let p = crate::auth::AnyAuthProvider::new(vec![basic, oauth]);
+        let help = rejected_help(&p);
+        assert!(help.contains("__FERN_TEST_MIX_USER"), "got: {help}");
+        assert!(!help.contains("__FERN_TEST_MIX_OAUTH"), "got: {help}");
+        assert!(!help.contains("shadowing"), "got: {help}");
+
+        // Both set: the first scheme wins and the other is shadowed.
+        std::env::set_var("__FERN_TEST_MIX_OAUTH_ID", "id");
+        std::env::set_var("__FERN_TEST_MIX_OAUTH_SECRET", "secret");
+        // Basic comes first and is what was sent; OAuth is named only as
+        // the unused credential that may be shadowed.
+        let help = rejected_help(&p);
+        let (sent, unused) = help.split_once("Also set").expect("shadowing note");
+        assert!(sent.contains("__FERN_TEST_MIX_USER"), "got: {help}");
+        assert!(!sent.contains("__FERN_TEST_MIX_OAUTH_ID"), "got: {help}");
+        assert!(unused.contains("__FERN_TEST_MIX_OAUTH_ID"), "got: {help}");
+        assert!(help.contains("shadowing"), "got: {help}");
+        for var in [
+            "__FERN_TEST_MIX_USER",
+            "__FERN_TEST_MIX_PASS",
+            "__FERN_TEST_MIX_OAUTH_ID",
+            "__FERN_TEST_MIX_OAUTH_SECRET",
+        ] {
+            std::env::remove_var(var);
+        }
+    }
+
+    #[test]
+    fn schemes_reading_the_same_sources_are_one_credential() {
+        std::env::set_var("__FERN_TEST_SAME_USER", "AC1");
+        std::env::set_var("__FERN_TEST_SAME_PASS", "secret");
+        let basic = |name: &str| -> crate::auth::provider::DynAuthProvider {
+            std::sync::Arc::new(crate::auth::schemes::BasicAuthProvider::new(
+                name,
+                AuthCredentialSource::from_env("__FERN_TEST_SAME_USER"),
+                AuthCredentialSource::from_env("__FERN_TEST_SAME_PASS"),
+            ))
+        };
+        let p = crate::auth::AnyAuthProvider::new(vec![basic("a"), basic("b")]);
+        let help = rejected_help(&p);
+        assert!(!help.contains("shadowing"), "got: {help}");
+        std::env::remove_var("__FERN_TEST_SAME_USER");
+        std::env::remove_var("__FERN_TEST_SAME_PASS");
+    }
+
     #[test]
     fn forbidden_with_credentials_discloses_source() {
         std::env::set_var("__FERN_TEST_FORBIDDEN_TOKEN", "x");
@@ -684,5 +968,129 @@ mod tests {
         let input = vec!["a".into(), "b".into(), "a".into(), "c".into(), "b".into()];
         let result = dedup_preserve_order(input);
         assert_eq!(result, vec!["a", "b", "c"]);
+    }
+
+    /// A store whose every read fails, standing in for a denied or cancelled
+    /// OS keychain prompt.
+    #[derive(Debug)]
+    struct UnreadableStore(&'static str);
+
+    impl crate::auth::keyring_store::KeyringStore for UnreadableStore {
+        fn get(&self, _: &str, _: &str) -> Result<Option<String>, CliError> {
+            Err(CliError::Auth(
+                "keyring get failed: User canceled the operation.".into(),
+            ))
+        }
+        fn set(&self, _: &str, _: &str, _: &str) -> Result<(), CliError> {
+            unreachable!()
+        }
+        fn delete(&self, _: &str, _: &str) -> Result<(), CliError> {
+            unreachable!()
+        }
+        fn backend_label(&self) -> String {
+            self.0.into()
+        }
+    }
+
+    fn keyring_bearer(account: &str) -> BearerAuthProvider {
+        BearerAuthProvider::new("bearer", AuthCredentialSource::keyring("svc", account))
+    }
+
+    #[test]
+    #[serial_test::serial]
+    fn a_denied_keychain_is_reported_instead_of_missing_credentials() {
+        use crate::auth::keyring_store::set_active_store;
+        set_active_store(std::sync::Arc::new(UnreadableStore("macOS Keychain")));
+
+        let err = ensure_credentials_for(&keyring_bearer("bearer#lb2"), &requiring(&["bearer"]))
+            .unwrap_err();
+        assert_eq!(err.exit_code(), CliError::EXIT_CODE_AUTH);
+        match err {
+            CliError::Auth(msg) => assert_eq!(
+                msg,
+                "Couldn't read the saved credential for profile `lb2` from the macOS \
+                 Keychain (access was denied, or the Keychain is locked), so the request was \
+                 not sent. Run the command again, then click \"Always Allow\" or enter your \
+                 Keychain password."
+            ),
+            other => panic!("expected Auth, got: {other:?}"),
+        }
+    }
+
+    #[test]
+    #[serial_test::serial]
+    fn an_unreadable_keyring_elsewhere_names_its_backend() {
+        use crate::auth::keyring_store::set_active_store;
+        set_active_store(std::sync::Arc::new(UnreadableStore(
+            "secret-service (Linux)",
+        )));
+
+        match ensure_credentials_for(&keyring_bearer("bearer"), &requiring(&["bearer"]))
+            .unwrap_err()
+        {
+            CliError::Auth(msg) => assert_eq!(
+                msg,
+                "Couldn't read the saved credential from secret-service (Linux), so the \
+                 request was not sent. Unlock it and run the command again."
+            ),
+            other => panic!("expected Auth, got: {other:?}"),
+        }
+    }
+
+    #[test]
+    #[serial_test::serial]
+    fn an_unauthorized_response_after_a_denied_keychain_names_the_denial() {
+        use crate::auth::keyring_store::set_active_store;
+        set_active_store(std::sync::Arc::new(UnreadableStore("macOS Keychain")));
+
+        let err = handle_error_response::<()>(
+            reqwest::StatusCode::UNAUTHORIZED,
+            "Unauthorized",
+            &keyring_bearer("bearer#lb2"),
+            &EndpointAuthMetadata::unspecified(),
+        )
+        .unwrap_err();
+        match err {
+            CliError::Auth(msg) => {
+                assert!(msg.contains("from the macOS Keychain"), "got: {msg}");
+                assert!(msg.contains("no credentials were sent"), "got: {msg}");
+            }
+            other => panic!("expected Auth, got: {other:?}"),
+        }
+    }
+
+    #[test]
+    #[serial_test::serial]
+    fn an_empty_keychain_still_reports_missing_credentials() {
+        use crate::auth::keyring_store::{set_active_store, MockKeyringStore};
+        set_active_store(std::sync::Arc::new(MockKeyringStore::new()));
+
+        match ensure_credentials_for(&keyring_bearer("bearer#lb2"), &requiring(&["bearer"]))
+            .unwrap_err()
+        {
+            CliError::Auth(msg) => assert!(
+                msg.starts_with(
+                    "Authentication credentials are missing, so the request was not sent. Set "
+                ),
+                "got: {msg}"
+            ),
+            other => panic!("expected Auth, got: {other:?}"),
+        }
+    }
+
+    #[test]
+    #[serial_test::serial]
+    fn an_earlier_denial_does_not_leak_into_a_later_check() {
+        use crate::auth::keyring_store::{set_active_store, MockKeyringStore};
+        set_active_store(std::sync::Arc::new(UnreadableStore("macOS Keychain")));
+        let _ = ensure_credentials_for(&keyring_bearer("bearer#lb2"), &requiring(&["bearer"]));
+
+        set_active_store(std::sync::Arc::new(MockKeyringStore::new()));
+        match ensure_credentials_for(&keyring_bearer("bearer#lb2"), &requiring(&["bearer"]))
+            .unwrap_err()
+        {
+            CliError::Auth(msg) => assert!(msg.contains("are missing"), "got: {msg}"),
+            other => panic!("expected Auth, got: {other:?}"),
+        }
     }
 }

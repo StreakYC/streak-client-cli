@@ -143,6 +143,20 @@ pub struct RestDescription {
     pub tag_group_names: HashMap<String, Vec<String>>,
     #[serde(default, skip)]
     pub tag_description_order: Vec<String>,
+    /// `--help` text for groups below the root, keyed by command path: a
+    /// namespace and the top-level groups of the spec mounted there, and
+    /// groups nested inside any spec's groups. Each entry comes from the
+    /// spec that mounts it, so one spec's tags never describe another
+    /// spec's groups.
+    #[serde(default, skip)]
+    pub scoped_group_help: HashMap<Vec<String>, GroupHelp>,
+}
+
+/// Resolved `about`/`long_about` text for a command group.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GroupHelp {
+    pub about: String,
+    pub long_about: Option<String>,
 }
 
 /// Metadata for a single group declared via the spec-root
@@ -705,6 +719,12 @@ pub struct RestMethod {
     pub parameters: HashMap<String, MethodParameter>,
     #[serde(default)]
     pub parameter_order: Vec<String>,
+    /// Request-body `anyOf`/`oneOf` groups whose branches only list
+    /// `required` fields, e.g. `anyOf: [{required: [from]}, {required:
+    /// [messagingServiceSid]}]`: at least one parameter of each group must be
+    /// supplied. Each inner list holds the alternatives in spec order.
+    #[serde(default)]
+    pub required_one_of: Vec<Vec<String>>,
     pub request: Option<SchemaRef>,
     pub response: Option<SchemaRef>,
     #[serde(default)]
@@ -798,6 +818,20 @@ pub struct RestMethod {
     /// `x-fern-pagination`'s `next_*` / `results` paths.
     #[serde(default)]
     pub return_value: Option<String>,
+    /// Parsed `x-fern-cli-table` extension: the columns `table` output shows
+    /// for this operation. `None` keeps the generic every-field table.
+    #[serde(skip)]
+    pub table: Option<crate::table_columns::TableSpec>,
+    /// `x-twilio.defaultOutputProperties`: the default `table` fields when
+    /// the CLI configures a field picker (`tableColumnsFlag`).
+    #[serde(skip)]
+    pub default_properties: Option<Vec<String>>,
+    /// Field names each response record can have, from the response schema,
+    /// so `--properties` can reject a name the operation never returns.
+    /// `None` when the schema doesn't pin them down (no schema, a union, or
+    /// free-form `additionalProperties`).
+    #[serde(skip)]
+    pub response_fields: Option<crate::table_columns::KnownFields>,
     /// Resolved `x-fern-streaming` extension. `None` means the operation
     /// returns a unary response and the executor reads/buffers the body
     /// normally. `Some(_)` opts the executor into incremental
@@ -859,6 +893,14 @@ pub struct RestMethod {
     /// it would do nothing. Empty `responses` block → `false`.
     #[serde(default, skip)]
     pub has_binary_response: bool,
+    /// The `Accept` header value for this operation: `application/json`
+    /// followed by every other media type its responses declare at `q=0.9`
+    /// (e.g. `application/problem+json` on errors), so gateways that validate
+    /// `Accept` against the spec don't reject the request. `None` when the
+    /// responses declare no media type besides JSON; the executor then sends
+    /// `application/json`.
+    #[serde(default, skip)]
+    pub accept: Option<String>,
     /// Parameter names from `x-fern-global-parameter` on this operation.
     /// Only global parameters with `apply: explicit` that appear in this
     /// list are injected on this operation. `apply: auto` parameters
@@ -1080,6 +1122,11 @@ pub struct SchemaRef {
 pub struct MethodParameter {
     #[serde(rename = "type")]
     pub param_type: Option<String>,
+    /// The path parameter that ends the path (`/Buckets/{Sid}`) under
+    /// `CommandNaming::OperationId`: taken as the first positional argument,
+    /// with its flag kept as a hidden alias.
+    #[serde(default)]
+    pub positional: bool,
     pub description: Option<String>,
     pub location: Option<String>,
     #[serde(default)]
@@ -1129,6 +1176,10 @@ pub struct MethodParameter {
     /// Ignored when `default_value` is set — the extension supersedes
     /// the documentation hint for display purposes too.
     pub documentation_default_value: Option<serde_json::Value>,
+    /// First example value the spec gives: the parameter's or schema's
+    /// `example`/`examples`, or for a body field the request body's first
+    /// named example. A prompt hint only; never sent.
+    pub example: Option<serde_json::Value>,
     #[serde(rename = "enum")]
     pub enum_values: Option<Vec<String>>,
     pub enum_descriptions: Option<Vec<String>>,
@@ -1162,6 +1213,14 @@ pub struct MethodParameter {
     /// while its scalar twin was checked — `--event-types bogus` went to the
     /// API, `--direction bogus` did not.
     pub item_enum_values: Option<Vec<String>>,
+    /// The sole required property of an object-valued parameter (or of each
+    /// element of an array of objects) when that property is a string, e.g.
+    /// `email` on `{email (required), name}`. A plain, non-JSON flag value
+    /// fills it: `--to a@x.com,b@x.com` sends
+    /// `[{"email":"a@x.com"},{"email":"b@x.com"}]`. Derived from the spec;
+    /// `None` when the object has zero or several required properties.
+    #[serde(default)]
+    pub shorthand_field: Option<String>,
     /// True for `oneOf/anyOf [string, array<string>]` unions where a single
     /// value should be sent as a scalar string, not wrapped in a length-1
     /// array. Pure `type: array` params leave this `false`.
@@ -1174,6 +1233,11 @@ pub struct MethodParameter {
     pub minimum: Option<f64>,
     /// Inclusive numeric upper bound. See [`Self::minimum`].
     pub maximum: Option<f64>,
+    /// String constraints from the parameter's schema. Enforced locally by
+    /// the executor; see [`JsonSchemaProperty::pattern`].
+    pub pattern: Option<String>,
+    pub min_length: Option<u64>,
+    pub max_length: Option<u64>,
     #[serde(default)]
     pub deprecated: bool,
     /// OpenAPI serialization style (form, deepObject, etc.)
@@ -1302,6 +1366,20 @@ pub struct JsonSchema {
     /// enforced. Mirrors [`JsonSchemaProperty::enum_values`].
     #[serde(rename = "enum")]
     pub enum_values: Option<Vec<String>>,
+    /// The component's own `format` (`Email: {type: string, format: email}`),
+    /// so a `$ref`'d format is checked like an inline one. Mirrors
+    /// [`JsonSchemaProperty::format`].
+    pub format: Option<String>,
+    /// The component's own `pattern` / length / numeric bounds, so a
+    /// `$ref`'d scalar (`Sid: {type: string, pattern: ...}`) is checked like
+    /// an inline one. Mirrors the same fields on [`JsonSchemaProperty`].
+    pub pattern: Option<String>,
+    pub min_length: Option<u64>,
+    pub max_length: Option<u64>,
+    pub minimum: Option<f64>,
+    pub maximum: Option<f64>,
+    pub exclusive_minimum: Option<f64>,
+    pub exclusive_maximum: Option<f64>,
     #[serde(default)]
     pub required: Vec<String>,
     /// JSON Schema composition branches at the component-schema root. Mirrors
@@ -1330,6 +1408,11 @@ pub struct JsonSchemaProperty {
     #[serde(rename = "$ref")]
     pub schema_ref: Option<String>,
     pub format: Option<String>,
+    /// JSON Schema `pattern` (ECMA-262 regex, unanchored).
+    pub pattern: Option<String>,
+    /// String length bounds, counted in Unicode code points.
+    pub min_length: Option<u64>,
+    pub max_length: Option<u64>,
     pub items: Option<Box<JsonSchemaProperty>>,
     #[serde(default)]
     pub properties: HashMap<String, JsonSchemaProperty>,
