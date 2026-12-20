@@ -8,14 +8,14 @@ pub struct SnippetUpdateBody {
     #[serde(rename = "snippetName")]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub snippet_name: Option<String>,
-    /// New email body; an empty string clears the body.
+    /// Entire replacement body in the existing snippetType format. An empty string clears it.
     #[serde(rename = "snippetText")]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub snippet_text: Option<String>,
     /// New email subject; an empty string clears the subject.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub subject: Option<String>,
-    /// New insertion shortcut; an empty string removes the shortcut.
+    /// New Gmail shortcut. Cannot start with + or @. An empty string removes it.
     #[serde(rename = "snippetKeyShortcut")]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub snippet_key_shortcut: Option<String>,

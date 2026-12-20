@@ -12,16 +12,19 @@ pub struct Snippet {
     #[serde(rename = "snippetName")]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub snippet_name: Option<String>,
-    /// Email body, interpreted according to snippetType.
+    /// Original email body in the format specified by snippetType. Start here when editing a snippet to preserve its markup, whitespace and variable syntax. Send the edited body back as snippetText in the same format.
     #[serde(rename = "snippetText")]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub snippet_text: Option<String>,
     /// Whether the body contains HTML or plain text.
     #[serde(rename = "snippetType")]
     pub snippet_type: SnippetType,
-    /// Optional email subject.
+    /// Original email subject, if set.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub subject: Option<String>,
+    /// Use this read-only view to preview the email, draft a message or find the variables to fill for each recipient. It provides both HTML and plain text regardless of snippetType. List requests can omit it with includeTemplate=false.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub template: Option<SnippetTemplate>,
     /// Shortcut typed to insert the snippet.
     #[serde(rename = "snippetKeyShortcut")]
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -62,6 +65,7 @@ pub struct SnippetBuilder {
     snippet_text: Option<String>,
     snippet_type: Option<SnippetType>,
     subject: Option<String>,
+    template: Option<SnippetTemplate>,
     snippet_key_shortcut: Option<String>,
     user_key: Option<String>,
     pipeline_key: Option<String>,
@@ -93,6 +97,11 @@ impl SnippetBuilder {
 
     pub fn subject(mut self, value: impl Into<String>) -> Self {
         self.subject = Some(value.into());
+        self
+    }
+
+    pub fn template(mut self, value: SnippetTemplate) -> Self {
+        self.template = Some(value);
         self
     }
 
@@ -138,6 +147,7 @@ impl SnippetBuilder {
             snippet_text: self.snippet_text,
             snippet_type: self.snippet_type.ok_or_else(|| BuildError::missing_field("snippet_type"))?,
             subject: self.subject,
+            template: self.template,
             snippet_key_shortcut: self.snippet_key_shortcut,
             user_key: self.user_key,
             pipeline_key: self.pipeline_key,

@@ -11,6 +11,14 @@ pub struct TeamUpdateBody {
     #[serde(rename = "sharingRestrictedToTeam")]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sharing_restricted_to_team: Option<bool>,
+    /// Whether only team owners can create API keys.
+    #[serde(rename = "apiKeyCreationRestrictedToOwners")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub api_key_creation_restricted_to_owners: Option<bool>,
+    /// Whether only team owners can connect to Streak through MCP.
+    #[serde(rename = "mcpAccessRestrictedToOwners")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mcp_access_restricted_to_owners: Option<bool>,
     /// Whether requests to join the team are approved automatically.
     #[serde(rename = "automaticallyApproveJoinRequests")]
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -51,6 +59,8 @@ impl TeamUpdateBody {
 pub struct TeamUpdateBodyBuilder {
     name: Option<String>,
     sharing_restricted_to_team: Option<bool>,
+    api_key_creation_restricted_to_owners: Option<bool>,
+    mcp_access_restricted_to_owners: Option<bool>,
     automatically_approve_join_requests: Option<bool>,
     automatically_send_invoice_emails: Option<bool>,
     emails_to_send_invoice_to: Option<Vec<String>>,
@@ -68,6 +78,16 @@ impl TeamUpdateBodyBuilder {
 
     pub fn sharing_restricted_to_team(mut self, value: bool) -> Self {
         self.sharing_restricted_to_team = Some(value);
+        self
+    }
+
+    pub fn api_key_creation_restricted_to_owners(mut self, value: bool) -> Self {
+        self.api_key_creation_restricted_to_owners = Some(value);
+        self
+    }
+
+    pub fn mcp_access_restricted_to_owners(mut self, value: bool) -> Self {
+        self.mcp_access_restricted_to_owners = Some(value);
         self
     }
 
@@ -111,6 +131,8 @@ impl TeamUpdateBodyBuilder {
         Ok(TeamUpdateBody {
             name: self.name,
             sharing_restricted_to_team: self.sharing_restricted_to_team,
+            api_key_creation_restricted_to_owners: self.api_key_creation_restricted_to_owners,
+            mcp_access_restricted_to_owners: self.mcp_access_restricted_to_owners,
             automatically_approve_join_requests: self.automatically_approve_join_requests,
             automatically_send_invoice_emails: self.automatically_send_invoice_emails,
             emails_to_send_invoice_to: self.emails_to_send_invoice_to,

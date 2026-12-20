@@ -8,18 +8,18 @@ pub struct SnippetCreateBody {
     #[serde(rename = "snippetName")]
     #[serde(default)]
     pub snippet_name: String,
-    /// Email body, in the format selected by snippetType.
+    /// Template body. Use {{contact_givenName|there}} to greet a recipient by first name, falling back to 'there'.
     #[serde(rename = "snippetText")]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub snippet_text: Option<String>,
-    /// Format of the email body; omitted or null uses HTML.
+    /// Use TEXT for plain text or HTML for markup. Defaults to HTML.
     #[serde(rename = "snippetType")]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub snippet_type: Option<String>,
     /// Optional email subject.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub subject: Option<String>,
-    /// Optional insertion shortcut.
+    /// Shortcut to type in Gmail to insert this template. Cannot start with + or @.
     #[serde(rename = "snippetKeyShortcut")]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub snippet_key_shortcut: Option<String>,

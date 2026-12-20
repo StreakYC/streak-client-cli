@@ -610,6 +610,12 @@ struct OpenApiOperation {
     /// value is ignored with a warning.
     #[serde(rename = "x-fern-cli-table", default)]
     x_fern_cli_table: Option<serde_yaml::Value>,
+    /// Raw `x-fern-cli-response` extension. `record` prints the response
+    /// as one record in `table`, `csv` and `jsonl` output, whatever array
+    /// fields it has, unless the operation has `x-fern-pagination`. Any other
+    /// value is ignored with a warning.
+    #[serde(rename = "x-fern-cli-response", default)]
+    x_fern_cli_response: Option<serde_yaml::Value>,
     /// Raw `x-twilio` extension; only `defaultOutputProperties` is read.
     #[serde(rename = "x-twilio", default)]
     x_twilio: Option<serde_yaml::Value>,
@@ -1061,7 +1067,7 @@ struct OpenApiSchemaObject {
         default,
         deserialize_with = "deserialize_additional_properties"
     )]
-    additional_properties: Option<Box<OpenApiSchemaObject>>,
+    additional_properties: Option<OpenApiAdditionalProperties>,
 }
 
 impl OpenApiSchemaObject {
@@ -1225,11 +1231,18 @@ where
     Ok(result)
 }
 
+#[derive(Debug, Clone)]
+enum OpenApiAdditionalProperties {
+    Bool(bool),
+    Schema(Box<OpenApiSchemaObject>),
+}
+
 /// Deserialize `additionalProperties` which can be a boolean or a schema object.
-/// When it's `false`, we treat it as None. When `true`, we treat it as an empty schema.
+/// Preserves explicit `false` so validators can distinguish closed schemas from
+/// open ones (where `additionalProperties` is omitted).
 fn deserialize_additional_properties<'de, D>(
     deserializer: D,
-) -> Result<Option<Box<OpenApiSchemaObject>>, D::Error>
+) -> Result<Option<OpenApiAdditionalProperties>, D::Error>
 where
     D: serde::Deserializer<'de>,
 {
@@ -1238,23 +1251,19 @@ where
     struct AdditionalPropertiesVisitor;
 
     impl<'de> de::Visitor<'de> for AdditionalPropertiesVisitor {
-        type Value = Option<Box<OpenApiSchemaObject>>;
+        type Value = Option<OpenApiAdditionalProperties>;
 
         fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
             formatter.write_str("a boolean or a schema object")
         }
 
         fn visit_bool<E: de::Error>(self, v: bool) -> Result<Self::Value, E> {
-            if v {
-                Ok(Some(Box::new(OpenApiSchemaObject::default())))
-            } else {
-                Ok(None)
-            }
+            Ok(Some(OpenApiAdditionalProperties::Bool(v)))
         }
 
         fn visit_map<M: de::MapAccess<'de>>(self, map: M) -> Result<Self::Value, M::Error> {
             let obj = OpenApiSchemaObject::deserialize(de::value::MapAccessDeserializer::new(map))?;
-            Ok(Some(Box::new(obj)))
+            Ok(Some(OpenApiAdditionalProperties::Schema(Box::new(obj))))
         }
 
         fn visit_none<E: de::Error>(self) -> Result<Self::Value, E> {
@@ -2146,7 +2155,22 @@ fn convert_schema_object(obj: &OpenApiSchemaObject) -> JsonSchema {
         additional_properties: obj
             .additional_properties
             .as_ref()
-            .map(|ap| Box::new(convert_schema_property(ap))),
+            .map(convert_additional_properties),
+    }
+}
+
+fn convert_additional_properties(
+    ap: &OpenApiAdditionalProperties,
+) -> crate::openapi::discovery::AdditionalProperties {
+    match ap {
+        OpenApiAdditionalProperties::Bool(b) => {
+            crate::openapi::discovery::AdditionalProperties::Bool(*b)
+        }
+        OpenApiAdditionalProperties::Schema(obj) => {
+            crate::openapi::discovery::AdditionalProperties::Schema(Box::new(
+                convert_schema_property(obj),
+            ))
+        }
     }
 }
 
@@ -2209,7 +2233,7 @@ fn convert_schema_property(obj: &OpenApiSchemaObject) -> JsonSchemaProperty {
         additional_properties: obj
             .additional_properties
             .as_ref()
-            .map(|ap| Box::new(convert_schema_property(ap))),
+            .map(convert_additional_properties),
     }
 }
 
@@ -2882,15 +2906,43 @@ pub enum CommandNaming {
     OperationId,
 }
 
+/// Which responses table, CSV and JSONL output read as a list of rows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ListResponses {
+    /// Arrays, paginated responses, and objects whose single array field
+    /// looks like the page of a list envelope.
+    #[default]
+    Detect,
+    /// Only arrays and `x-fern-pagination` responses; any other object
+    /// response is one record, whatever array fields it has.
+    Annotated,
+}
+
+/// Per-spec parse settings.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SpecOptions {
+    pub naming: CommandNaming,
+    pub list_responses: ListResponses,
+}
+
 /// [`load_openapi_spec`] with an explicit [`CommandNaming`].
 pub fn load_openapi_spec_with_naming(
     yaml_str: &str,
     cli_name: &str,
     naming: CommandNaming,
 ) -> Result<RestDescription, CliError> {
+    load_openapi_spec_with_options(yaml_str, cli_name, SpecOptions { naming, ..Default::default() })
+}
+
+/// [`load_openapi_spec`] with explicit [`SpecOptions`].
+pub fn load_openapi_spec_with_options(
+    yaml_str: &str,
+    cli_name: &str,
+    options: SpecOptions,
+) -> Result<RestDescription, CliError> {
     let value = parse_spec_value(yaml_str)
         .map_err(|e| CliError::Discovery(format!("Failed to parse OpenAPI spec: {e}")))?;
-    load_openapi_spec_from_value_with_naming(value, cli_name, naming)
+    load_openapi_spec_from_value_with_options(value, cli_name, options)
 }
 
 /// Parse spec text into a YAML value. JSON specs (the common case for
@@ -2924,6 +2976,16 @@ pub fn load_openapi_spec_from_value_with_naming(
     cli_name: &str,
     naming: CommandNaming,
 ) -> Result<RestDescription, CliError> {
+    load_openapi_spec_from_value_with_options(value, cli_name, SpecOptions { naming, ..Default::default() })
+}
+
+/// [`load_openapi_spec_from_value`] with explicit [`SpecOptions`].
+pub fn load_openapi_spec_from_value_with_options(
+    value: serde_yaml::Value,
+    cli_name: &str,
+    options: SpecOptions,
+) -> Result<RestDescription, CliError> {
+    let SpecOptions { naming, list_responses } = options;
     let spec: OpenApiSpec = serde_yaml::from_value(value)
         .map_err(|e| CliError::Discovery(format!("Failed to parse OpenAPI spec: {e}")))?;
 
@@ -3405,11 +3467,33 @@ pub fn load_openapi_spec_from_value_with_naming(
                 .keys()
                 .filter(|code| code.starts_with('2'))
                 .count();
+            let declared_record = match operation.x_fern_cli_response.as_ref() {
+                None => false,
+                Some(raw) if raw.as_str() == Some("record") => true,
+                Some(raw) => {
+                    tracing::warn!(
+                        operation = operation.operation_id.as_deref().unwrap_or("unknown"),
+                        value = ?raw,
+                        "invalid x-fern-cli-response (expected `record`); ignoring it"
+                    );
+                    false
+                }
+            };
+            let record_response = (declared_record || list_responses == ListResponses::Annotated)
+                && pagination.is_none();
             let response_fields = response
                 .as_ref()
                 .filter(|_| success_responses <= 1)
                 .and_then(|r| r.schema_ref.as_deref())
-                .and_then(|name| response_record_fields(&doc.schemas, name, return_value.as_deref()));
+                .and_then(|name| {
+                    response_record_fields(
+                        &doc.schemas,
+                        name,
+                        return_value.as_deref(),
+                        pagination.is_some(),
+                        record_response,
+                    )
+                });
 
             let streaming = parse_streaming_extension(
                 operation.x_fern_streaming.as_ref(),
@@ -3498,6 +3582,7 @@ pub fn load_openapi_spec_from_value_with_naming(
                 table,
                 default_properties,
                 response_fields,
+                record_response,
                 streaming,
                 retries,
                 audiences,
@@ -4237,7 +4322,13 @@ impl<'a> From<&'a JsonSchema> for SchemaView<'a> {
             one_of: &s.one_of,
             any_of: &s.any_of,
             is_union: !s.one_of.is_empty() || !s.any_of.is_empty(),
-            has_additional: s.additional_properties.is_some(),
+            has_additional: matches!(
+                s.additional_properties,
+                Some(
+                    crate::openapi::discovery::AdditionalProperties::Bool(true)
+                        | crate::openapi::discovery::AdditionalProperties::Schema(_)
+                )
+            ),
         }
     }
 }
@@ -4253,7 +4344,13 @@ impl<'a> From<&'a JsonSchemaProperty> for SchemaView<'a> {
             one_of: &s.one_of,
             any_of: &s.any_of,
             is_union: !s.one_of.is_empty() || !s.any_of.is_empty(),
-            has_additional: s.additional_properties.is_some(),
+            has_additional: matches!(
+                s.additional_properties,
+                Some(
+                    crate::openapi::discovery::AdditionalProperties::Bool(true)
+                        | crate::openapi::discovery::AdditionalProperties::Schema(_)
+                )
+            ),
         }
     }
 }
@@ -4360,6 +4457,8 @@ fn response_record_fields(
     schemas: &HashMap<String, JsonSchema>,
     response: &str,
     return_value: Option<&str>,
+    paginated: bool,
+    record: bool,
 ) -> Option<crate::table_columns::KnownFields> {
     let names = |fields: BTreeMap<&str, &JsonSchemaProperty>| -> BTreeSet<String> {
         fields.keys().map(|k| k.to_string()).collect()
@@ -4388,12 +4487,14 @@ fn response_record_fields(
         return None;
     };
     let mut listed: BTreeSet<String> = BTreeSet::new();
+    let mut array_fields = 0;
     for prop in top.values() {
         let items = match array_items(schemas, (*prop).into(), 0) {
             ArrayItems::Items(items) => items,
             ArrayItems::Unknown => return None,
             ArrayItems::NotArray => continue,
         };
+        array_fields += 1;
         match record_shape(schemas, items.into(), 0) {
             RecordShape::Fields(fields) => listed.extend(names(fields)),
             RecordShape::Open => return None,
@@ -4401,7 +4502,9 @@ fn response_record_fields(
         }
     }
     let own = names(top);
-    if listed.is_empty() {
+    // Like the runtime's list heuristic: several array fields make a record,
+    // unless the operation paginates and so declares its rows.
+    if listed.is_empty() || record || (array_fields > 1 && !paginated) {
         return Some(crate::table_columns::KnownFields {
             fields: own.into_iter().collect(),
             envelope: Vec::new(),
@@ -14672,6 +14775,144 @@ components:
             ),
             Some((strs(&["dateSent", "sid", "tags", "to"]), strs(&["messages", "status"])))
         );
+    }
+
+    #[test]
+    fn response_fields_treat_several_array_fields_as_a_record() {
+        let strs = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            response_fields_of(
+                r##"                type: object
+                properties:
+                  id: { type: string }
+                  addresses: { type: array, items: { $ref: "#/components/schemas/Base" } }
+                  contacts: { type: array, items: { $ref: "#/components/schemas/Message" } }"##,
+                ""
+            ),
+            Some((strs(&["addresses", "contacts", "id"]), vec![]))
+        );
+    }
+
+    #[test]
+    fn annotated_list_responses_read_an_unpaginated_object_as_a_record() {
+        let method = |list_responses: ListResponses, pagination: &str| {
+            let yaml = format!(
+                r###"
+openapi: "3.0.0"
+info: {{ title: T, version: "1.0" }}
+servers: [{{ url: "https://x.com" }}]
+paths:
+  /pipelines:
+    get:
+      x-fern-sdk-group-name: ["pipelines"]
+      x-fern-sdk-method-name: get
+{pagination}
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: {{ type: string }}
+                  name: {{ type: string }}
+                  statuses: {{ type: array, items: {{ type: object, properties: {{ label: {{ type: string }} }} }} }}
+"###
+            );
+            let options = SpecOptions { list_responses, ..Default::default() };
+            let doc = load_openapi_spec_with_options(&yaml, "t", options).unwrap();
+            let method = first_method(&doc, "pipelines", "get");
+            (method.record_response, method.response_fields.clone().unwrap().fields)
+        };
+        let strs = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(method(ListResponses::Detect, ""), (false, strs(&["label"])));
+        assert_eq!(
+            method(ListResponses::Annotated, ""),
+            (true, strs(&["id", "name", "statuses"]))
+        );
+        let paginated = "      x-fern-pagination: { cursor: $request.cursor, next_cursor: $response.id, results: $response.statuses }";
+        assert_eq!(method(ListResponses::Annotated, paginated), (false, strs(&["label"])));
+    }
+
+    #[test]
+    fn x_fern_cli_response_record_reads_one_operation_as_a_record() {
+        let method = |extension: &str| {
+            let yaml = format!(
+                r###"
+openapi: "3.0.0"
+info: {{ title: T, version: "1.0" }}
+servers: [{{ url: "https://x.com" }}]
+paths:
+  /pipelines:
+    get:
+      x-fern-sdk-group-name: ["pipelines"]
+      x-fern-sdk-method-name: get
+{extension}
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: {{ type: string }}
+                  name: {{ type: string }}
+                  statuses: {{ type: array, items: {{ type: object, properties: {{ label: {{ type: string }} }} }} }}
+"###
+            );
+            let doc = load_openapi_spec_with_options(&yaml, "t", SpecOptions::default()).unwrap();
+            let method = first_method(&doc, "pipelines", "get");
+            (method.record_response, method.response_fields.clone().unwrap().fields)
+        };
+        let strs = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(method(""), (false, strs(&["label"])));
+        assert_eq!(
+            method("      x-fern-cli-response: record"),
+            (true, strs(&["id", "name", "statuses"]))
+        );
+        assert_eq!(
+            method("      x-fern-cli-response: rows"),
+            (false, strs(&["label"]))
+        );
+        let paginated = "      x-fern-cli-response: record\n      x-fern-pagination: { cursor: $request.cursor, next_cursor: $response.id, results: $response.statuses }";
+        assert_eq!(method(paginated), (false, strs(&["label"])));
+    }
+
+    #[test]
+    fn paginated_response_fields_keep_row_fields_with_several_arrays() {
+        let fields = |pagination: &str| {
+            let yaml = format!(
+                r###"
+openapi: "3.0.0"
+info: {{ title: T, version: "1.0" }}
+servers: [{{ url: "https://x.com" }}]
+paths:
+  /things:
+    get:
+      x-fern-sdk-group-name: ["things"]
+      x-fern-sdk-method-name: list
+{pagination}
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  next: {{ type: string }}
+                  data: {{ type: array, items: {{ type: object, properties: {{ sid: {{ type: string }} }} }} }}
+                  warnings: {{ type: array, items: {{ type: string }} }}
+"###
+            );
+            let doc = load_openapi_spec(&yaml, "t").unwrap();
+            first_method(&doc, "things", "list").response_fields.clone().unwrap().fields
+        };
+        let paginated = "      x-fern-pagination: { cursor: $request.cursor, next_cursor: $response.next, results: $response.data }";
+        assert_eq!(fields(paginated), vec!["sid".to_string()]);
+        assert_eq!(fields(""), vec!["data".to_string(), "next".to_string(), "warnings".to_string()]);
     }
 
     #[test]

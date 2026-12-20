@@ -25,6 +25,14 @@ pub struct Team {
     #[serde(rename = "sharingRestrictedToTeam")]
     #[serde(default)]
     pub sharing_restricted_to_team: bool,
+    /// Whether only team owners can create API keys.
+    #[serde(rename = "apiKeyCreationRestrictedToOwners")]
+    #[serde(default)]
+    pub api_key_creation_restricted_to_owners: bool,
+    /// Whether only team owners can connect to Streak through MCP.
+    #[serde(rename = "mcpAccessRestrictedToOwners")]
+    #[serde(default)]
+    pub mcp_access_restricted_to_owners: bool,
     /// Whether requests to join the team are approved automatically.
     #[serde(rename = "automaticallyApproveJoinRequests")]
     #[serde(default)]
@@ -74,6 +82,8 @@ pub struct TeamBuilder {
     members: Option<Vec<TeamMember>>,
     name: Option<String>,
     sharing_restricted_to_team: Option<bool>,
+    api_key_creation_restricted_to_owners: Option<bool>,
+    mcp_access_restricted_to_owners: Option<bool>,
     automatically_approve_join_requests: Option<bool>,
     automatically_send_invoice_emails: Option<bool>,
     emails_to_send_invoice_to: Option<Vec<String>>,
@@ -112,6 +122,16 @@ impl TeamBuilder {
 
     pub fn sharing_restricted_to_team(mut self, value: bool) -> Self {
         self.sharing_restricted_to_team = Some(value);
+        self
+    }
+
+    pub fn api_key_creation_restricted_to_owners(mut self, value: bool) -> Self {
+        self.api_key_creation_restricted_to_owners = Some(value);
+        self
+    }
+
+    pub fn mcp_access_restricted_to_owners(mut self, value: bool) -> Self {
+        self.mcp_access_restricted_to_owners = Some(value);
         self
     }
 
@@ -163,6 +183,8 @@ impl TeamBuilder {
     /// - [`members`](TeamBuilder::members)
     /// - [`name`](TeamBuilder::name)
     /// - [`sharing_restricted_to_team`](TeamBuilder::sharing_restricted_to_team)
+    /// - [`api_key_creation_restricted_to_owners`](TeamBuilder::api_key_creation_restricted_to_owners)
+    /// - [`mcp_access_restricted_to_owners`](TeamBuilder::mcp_access_restricted_to_owners)
     /// - [`automatically_approve_join_requests`](TeamBuilder::automatically_approve_join_requests)
     /// - [`automatically_send_invoice_emails`](TeamBuilder::automatically_send_invoice_emails)
     /// - [`emails_to_send_invoice_to`](TeamBuilder::emails_to_send_invoice_to)
@@ -178,6 +200,8 @@ impl TeamBuilder {
             members: self.members.ok_or_else(|| BuildError::missing_field("members"))?,
             name: self.name.ok_or_else(|| BuildError::missing_field("name"))?,
             sharing_restricted_to_team: self.sharing_restricted_to_team.ok_or_else(|| BuildError::missing_field("sharing_restricted_to_team"))?,
+            api_key_creation_restricted_to_owners: self.api_key_creation_restricted_to_owners.ok_or_else(|| BuildError::missing_field("api_key_creation_restricted_to_owners"))?,
+            mcp_access_restricted_to_owners: self.mcp_access_restricted_to_owners.ok_or_else(|| BuildError::missing_field("mcp_access_restricted_to_owners"))?,
             automatically_approve_join_requests: self.automatically_approve_join_requests.ok_or_else(|| BuildError::missing_field("automatically_approve_join_requests"))?,
             automatically_send_invoice_emails: self.automatically_send_invoice_emails.ok_or_else(|| BuildError::missing_field("automatically_send_invoice_emails"))?,
             emails_to_send_invoice_to: self.emails_to_send_invoice_to.ok_or_else(|| BuildError::missing_field("emails_to_send_invoice_to"))?,

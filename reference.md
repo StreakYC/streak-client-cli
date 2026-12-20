@@ -5,12 +5,9 @@ Full command reference for `streak`.
 ## Commands
 
 - [`streak api-keys`](#streak-api-keys)
-- [`streak auth`](#streak-auth)
 - [`streak boxes`](#streak-boxes)
 - [`streak comments`](#streak-comments)
-- [`streak completion`](#streak-completion)
 - [`streak contacts`](#streak-contacts)
-- [`streak man`](#streak-man)
 - [`streak meetings`](#streak-meetings)
 - [`streak organizations`](#streak-organizations)
 - [`streak pipeline-stages`](#streak-pipeline-stages)
@@ -56,40 +53,6 @@ List API keys
 |------|------|----------|-------------|
 | `--limit` | `integer (int32)` | No | Number of items to return. |
 | `--page` | `integer (int32)` | No | Zero-based page number |
-
-<!-- fern:cli:start -->
----
-
-### `streak auth`
-
-#### `streak auth login`
-
-Authenticate this CLI (runs the declared OAuth flow, or pastes a token)
-
-| Flag | Type | Required | Description |
-|------|------|----------|-------------|
-| `--from-env` | `bool` | No | Capture the credential from this CLI's own environment variables into the active profile's keyring slot, instead of reading it from stdin |
-| `--with-token` | `bool` | No | Bypass any declared OAuth flow; read a token from stdin into the keyring |
-| `--scheme` | `scheme` | No | Auth scheme name (required when multiple are declared) |
-| `--no-browser` | `bool` | No | Don't auto-open a browser (PKCE / device-code flows) |
-
-#### `streak auth logout`
-
-Remove stored credentials from the keyring
-
-| Flag | Type | Required | Description |
-|------|------|----------|-------------|
-| `--scheme` | `scheme` | No | Auth scheme name (required when multiple are declared) |
-
-#### `streak auth status`
-
-Show every credential source for each declared scheme
-
-| Flag | Type | Required | Description |
-|------|------|----------|-------------|
-| `--json` | `bool` | No | Emit machine-readable JSON (for agents) |
-
-<!-- fern:cli:end -->
 
 ---
 
@@ -183,7 +146,7 @@ Returns one custom field value from a box. An unset value is omitted.
 
 #### `streak boxes get-box-markdown`
 
-Returns the box as one markdown document: an overview, its columns, contacts, organizations, linked boxes, tasks and pipeline, followed by its timeline. Every timestamp is ISO-8601 UTC. The document's structure is best-effort and may change; use the JSON endpoints for a stable contract.
+Returns the box as one markdown document: an overview, its columns, contacts, organizations, linked boxes, tasks and pipeline, followed by its timeline. Email attachments and files in the timeline carry a download link when Streak can serve the file. Drive folders and forms never have one. A Drive link downloads Google Docs, Slides and Drawings as PDF and Google Sheets as XLSX, and returns HTTP 413 for a file larger than 25 MB. Anyone with a link can download the file without signing in, for 48 hours after this response. Every timestamp is ISO-8601 UTC. The document's structure is best-effort and may change; use the JSON endpoints for a stable contract.
 
 `GET /v1/boxes/{boxKey}/md`
 
@@ -408,19 +371,6 @@ Update comment
 | `--mentions` | `object[]` | No | New mention ranges for the comment text. Omit this field to keep existing mentions unchanged. |
 | `--message` | `string` | No | New comment text. Omit this field to keep the existing comment text unchanged. |
 
-<!-- fern:cli:start -->
----
-
-### `streak completion`
-
-Set up tab completion
-
-| Flag | Type | Required | Description |
-|------|------|----------|-------------|
-| `<shell>` | `shell` | No | Print the script for this shell (bash, zsh, fish, powershell, elvish). Omit to enable completion for the shell you're using |
-
-<!-- fern:cli:end -->
-
 ---
 
 ### `streak contacts`
@@ -602,15 +552,6 @@ Sets one custom text field value on a contact. An empty string clears its text.
 | `--team-key` | `string` | Yes |  |
 | `--json` | `JSON|-` | No | Request body as JSON (or `-` to read from stdin) |
 | `--value` | `string` | Yes | Text to store. Use an empty string to clear the text. |
-
-<!-- fern:cli:start -->
----
-
-### `streak man`
-
-Generate a man page (roff format)
-
-<!-- fern:cli:end -->
 
 ---
 
@@ -1097,7 +1038,7 @@ Searches visible boxes, contacts, and organizations by query, or visible boxes b
 
 #### `streak snippets create-snippet`
 
-Creates a personal snippet, or shares it with the specified pipeline.
+Saves a reusable email template for Gmail, such as a follow-up or introduction. Give it a name so the user can find it, and optionally a shortcut to insert it while composing. The subject and body can contain variables for personalization. Omit pipelineKey for a personal snippet or supply it to share with that pipeline. Each call creates a separate template and sends no email.
 
 `POST /v2/snippets`
 
@@ -1105,25 +1046,25 @@ Creates a personal snippet, or shares it with the specified pipeline.
 |------|------|----------|-------------|
 | `--json` | `JSON|-` | No | Request body as JSON (or `-` to read from stdin) |
 | `--pipeline-key` | `string` | No | Pipeline to share the snippet with; omit to create a personal snippet. |
-| `--snippet-key-shortcut` | `string` | No | Optional insertion shortcut. |
+| `--snippet-key-shortcut` | `string` | No | Shortcut to type in Gmail to insert this template. Cannot start with + or @. |
 | `--snippet-name` | `string` | Yes | Snippet name; must be nonblank and at most 499 characters. |
-| `--snippet-text` | `string` | No | Email body, in the format selected by snippetType. |
-| `--snippet-type` | `string` | No | Format of the email body; omitted or null uses HTML. |
+| `--snippet-text` | `string` | No | Template body. Use {{contact_givenName\|there}} to greet a recipient by first name, falling back to 'there'. |
+| `--snippet-type` | `string` | No | Use TEXT for plain text or HTML for markup. Defaults to HTML. |
 | `--subject` | `string` | No | Optional email subject. |
 
 #### `streak snippets delete-snippet`
 
-Delete a snippet
+Deletes a saved email template the user can edit. Deleting a shared snippet removes it for everyone who uses it in that pipeline. To keep the template for personal use, change its sharing instead. Deleting a snippet leaves previously sent emails intact.
 
 `DELETE /v2/snippets/{snippetKey}`
 
 | Flag | Type | Required | Description |
 |------|------|----------|-------------|
-| `--snippet-key` | `string` | Yes |  |
+| `--snippet-key` | `string` | Yes | Key of the saved template to delete. |
 
 #### `streak snippets get-snippet`
 
-Returns a personal or shared snippet the user can access.
+Reads a saved Gmail template. Use template.bodyText to read the message, template.bodyHtml for a formatted draft and snippetText to edit the saved body in its original format. Check template.variables for placeholders to fill when drafting. For example, in 'Hi {{contact_givenName|there}}', use the contact's first name if known or 'there' otherwise. Reading a snippet leaves the placeholders intact and sends no email.
 
 `GET /v2/snippets/{snippetKey}`
 
@@ -1133,31 +1074,33 @@ Returns a personal or shared snippet the user can access.
 
 #### `streak snippets list-pipeline-snippets`
 
-Lists snippets shared with a pipeline, newest first. Omit limit to return all results.
+Lists the reusable email templates shared with one pipeline, newest first. Use this to find a team's standard replies, such as a sales follow-up or a candidate invitation. Personal snippets and templates from other pipelines are excluded. Results include the original email body. Use limit to keep responses small. Start at page 0 and increment page with the same limit while hasNextPage is true. Omitting limit returns every match.
 
 `GET /v2/pipelines/{pipelineKey}/snippets`
 
 | Flag | Type | Required | Description |
 |------|------|----------|-------------|
-| `--pipeline-key` | `string` | Yes |  |
+| `--pipeline-key` | `string` | Yes | Key of the pipeline whose shared templates to list. |
+| `--include-template` | `boolean` | No | Include the template for each snippet by default. Set to false for a smaller response that still includes the original subject and snippetText. |
 | `--limit` | `integer (int32)` | No | Number of items to return. |
 | `--page` | `integer (int32)` | No | Zero-based page number |
 
 #### `streak snippets list-snippets`
 
-Lists accessible personal and shared snippets, newest first. Query searches names and shortcuts ignoring case. Omit limit to return all results.
+Finds reusable Gmail templates in the user's personal snippets and pipelines they can access. Search by name, shortcut or a phrase from the email. Name and shortcut matches come first, then subject matches, then body matches. Use the returned key to read, edit or delete a snippet. Use limit to keep responses small. Start at page 0 and increment page with the same limit while hasNextPage is true. Omitting limit returns every match.
 
 `GET /v2/snippets`
 
 | Flag | Type | Required | Description |
 |------|------|----------|-------------|
-| `--query` | `string` | No | Text to find in snippet names or shortcuts. |
+| `--include-template` | `boolean` | No | Include the template for each snippet by default. Set to false for a smaller response that still includes the original subject and snippetText. |
+| `--query` | `string` | No | Case-insensitive text to find in names, shortcuts, subjects or visible email text. Omit to list snippets newest first. |
 | `--limit` | `integer (int32)` | No | Number of items to return. |
 | `--page` | `integer (int32)` | No | Zero-based page number |
 
 #### `streak snippets update-snippet`
 
-Updates the supplied fields, leaving omitted or null fields unchanged. The body format stays unchanged. Changing sharing can change the snippet key; use the key in the response.
+Edits a saved Gmail template for future use. Changes to a shared snippet affect everyone using it in the pipeline. Omitted or null fields keep their values. To edit the body, read the snippet first and replace snippetText in its existing format. To share it, set partOfPipeline to true and supply pipelineKey. To make it personal, set partOfPipeline to false and omit pipelineKey. Changing sharing can change the snippet key. Use the key in the response for subsequent calls.
 
 `POST /v2/snippets/{snippetKey}`
 
@@ -1167,9 +1110,9 @@ Updates the supplied fields, leaving omitted or null fields unchanged. The body 
 | `--json` | `JSON|-` | No | Request body as JSON (or `-` to read from stdin) |
 | `--part-of-pipeline` | `boolean` | No | False makes a shared snippet personal and requires pipelineKey to be omitted or null. True requires pipelineKey. |
 | `--pipeline-key` | `string` | No | Destination pipeline. Sharing a personal snippet also requires partOfPipeline to be true. |
-| `--snippet-key-shortcut` | `string` | No | New insertion shortcut; an empty string removes the shortcut. |
+| `--snippet-key-shortcut` | `string` | No | New Gmail shortcut. Cannot start with + or @. An empty string removes it. |
 | `--snippet-name` | `string` | No | New name; must be nonblank and at most 499 characters. |
-| `--snippet-text` | `string` | No | New email body; an empty string clears the body. |
+| `--snippet-text` | `string` | No | Entire replacement body in the existing snippetType format. An empty string clears it. |
 | `--subject` | `string` | No | New email subject; an empty string clears the subject. |
 
 ---
@@ -1306,12 +1249,14 @@ Updates a team by key. Omitted body fields are left unchanged.
 |------|------|----------|-------------|
 | `--team-key` | `string` | Yes | Key for the team to update. |
 | `--json` | `JSON|-` | No | Request body as JSON (or `-` to read from stdin) |
+| `--api-key-creation-restricted-to-owners` | `boolean` | No | Whether only team owners can create API keys. |
 | `--automatically-approve-join-requests` | `boolean` | No | Whether requests to join the team are approved automatically. |
 | `--automatically-send-invoice-emails` | `boolean` | No | Whether invoice emails are sent automatically for this team. |
 | `--contact-org-list-permissions` | `object` | No | Permission updates keyed by system list. Omitted list entries remain unchanged. |
 | `--contact-settings` | `object` | No | Complete replacement for the team's custom contact fields. Omit to leave unchanged. |
 | `--contact-settings.fields` | `object` | No | Complete custom-field map keyed by stable field key. |
 | `--emails-to-send-invoice-to` | `string[]` | No | Complete replacement for additional invoice-recipient email addresses. Omit to leave unchanged; send an empty set to clear. |
+| `--mcp-access-restricted-to-owners` | `boolean` | No | Whether only team owners can connect to Streak through MCP. |
 | `--members` | `object[]` | No | Complete replacement roster. Omit this property to leave membership unchanged. |
 | `--name` | `string` | No | New display name for the team. |
 | `--organization-settings` | `object` | No | Complete replacement for the team's custom organization fields. Omit to leave unchanged. |

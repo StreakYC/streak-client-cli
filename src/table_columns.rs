@@ -505,7 +505,7 @@ fn render_styled(
             let rows = page_rows(items, columns).unwrap_or_else(|| items.iter().collect());
             Some(render_rows(&rows, columns, emit_header, page_widths, style))
         }
-        Value::Object(obj) => {
+        Value::Object(_) => {
             // A record with its own array fields (e.g. `tags`) is still a
             // record, not a list envelope.
             if columns.iter().any(|c| get(value, c).is_some()) {
@@ -516,10 +516,7 @@ fn render_styled(
                 return Some(render_rows(&rows, columns, emit_header, page_widths, style));
             }
             // A list envelope whose page came back empty.
-            if obj
-                .values()
-                .any(|v| matches!(v, Value::Array(a) if a.is_empty()))
-            {
+            if crate::formatter::list_field(value).is_some_and(|(_, a)| a.is_empty()) {
                 return Some(render_rows(&[], columns, emit_header, page_widths, style));
             }
             None
@@ -565,13 +562,10 @@ pub(crate) fn project(value: &Value, columns: &[TableColumn]) -> Value {
         Value::Array(items) => {
             Some(page_rows(items, columns).unwrap_or_else(|| items.iter().collect()))
         }
-        Value::Object(obj) if !columns.iter().any(|c| get(value, c).is_some()) => {
+        Value::Object(_) if !columns.iter().any(|c| get(value, c).is_some()) => {
             match crate::formatter::extract_items(value) {
                 Some((_, rows)) => Some(rows.iter().collect()),
-                None if obj
-                    .values()
-                    .any(|v| matches!(v, Value::Array(a) if a.is_empty())) =>
-                {
+                None if crate::formatter::list_field(value).is_some_and(|(_, a)| a.is_empty()) => {
                     Some(Vec::new())
                 }
                 None => None,

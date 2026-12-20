@@ -144,6 +144,110 @@ pub fn is_version_flag(arg: &str) -> bool {
     matches!(arg, "--version" | "-V" | "version")
 }
 
+/// Where a resolved base-URL override came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BaseUrlSource {
+    /// `--base-url` on the command line.
+    Flag,
+    /// `base_url` stored on a profile in `profiles.toml`.
+    Profile,
+    /// `<NAME>_BASE_URL` environment variable.
+    Env,
+}
+
+/// Base-URL overrides broken down by source (`--base-url` flag, active
+/// profile, and `<NAME>_BASE_URL` env var).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BaseUrlOverrides {
+    /// Value passed via `--base-url` (validated for dangerous characters).
+    pub flag: Option<String>,
+    /// Value stored on the active profile (`profiles.toml`), if any.
+    pub profile: Option<String>,
+    /// Value from `<NAME>_BASE_URL`, if set.
+    pub env: Option<String>,
+    /// Whether the active profile outranks `<NAME>_BASE_URL` for this invocation.
+    pub profile_outranks_env: bool,
+}
+
+impl BaseUrlOverrides {
+    /// Highest-precedence override and its source, matching
+    /// [`resolve_base_url_override`].
+    pub fn effective(&self) -> Option<(&str, BaseUrlSource)> {
+        if let Some(url) = self.flag.as_deref() {
+            return Some((url, BaseUrlSource::Flag));
+        }
+        if self.profile_outranks_env {
+            if let Some(url) = self.profile.as_deref() {
+                return Some((url, BaseUrlSource::Profile));
+            }
+            if let Some(url) = self.env.as_deref() {
+                return Some((url, BaseUrlSource::Env));
+            }
+        } else {
+            if let Some(url) = self.env.as_deref() {
+                return Some((url, BaseUrlSource::Env));
+            }
+            if let Some(url) = self.profile.as_deref() {
+                return Some((url, BaseUrlSource::Profile));
+            }
+        }
+        None
+    }
+
+    /// Override from `--base-url` or `<NAME>_BASE_URL` only, ignoring any
+    /// `base_url` stored on the active profile.
+    pub fn flag_or_env(&self) -> Option<(&str, BaseUrlSource)> {
+        if let Some(url) = self.flag.as_deref() {
+            return Some((url, BaseUrlSource::Flag));
+        }
+        if let Some(url) = self.env.as_deref() {
+            return Some((url, BaseUrlSource::Env));
+        }
+        None
+    }
+
+    /// Resolve the override for a specific target profile (`--base-url` →
+    /// `profile_base_url` → `<NAME>_BASE_URL`), ignoring whatever unrelated
+    /// profile happens to be active.
+    pub fn for_profile<'a>(
+        &'a self,
+        profile_base_url: Option<&'a str>,
+    ) -> Option<(&'a str, BaseUrlSource)> {
+        if let Some(url) = self.flag.as_deref() {
+            return Some((url, BaseUrlSource::Flag));
+        }
+        if let Some(url) = profile_base_url {
+            return Some((url, BaseUrlSource::Profile));
+        }
+        if let Some(url) = self.env.as_deref() {
+            return Some((url, BaseUrlSource::Env));
+        }
+        None
+    }
+}
+
+/// Resolve each base-URL override source (`--base-url`, active profile's
+/// `base_url`, and `{NAME}_BASE_URL`) separately so callers can inspect or
+/// override the profile rung without losing the flag or env value.
+pub fn resolve_base_url_overrides(
+    matches: &clap::ArgMatches,
+    app_name: &str,
+) -> Result<BaseUrlOverrides, CliError> {
+    let flag = matches.get_one::<String>("base-url").cloned();
+    if let Some(ref url) = flag {
+        crate::output::reject_dangerous_chars(url, "--base-url")?;
+    }
+    let env_var_name = format!("{}_BASE_URL", app_name.to_uppercase().replace('-', "_"));
+    let env = std::env::var(env_var_name).ok();
+    let profile = crate::profiles::base_url();
+    Ok(BaseUrlOverrides {
+        flag,
+        profile,
+        env,
+        profile_outranks_env: crate::profiles::outranks_env(),
+    })
+}
+
 /// Resolve the API base URL override from the `--base-url` flag, the
 /// selected profile's `base_url`, and the `{NAME}_BASE_URL` env var, in that
 /// order. Validates the flag value for dangerous characters; the env var is
@@ -158,22 +262,9 @@ pub fn resolve_base_url_override(
     matches: &clap::ArgMatches,
     app_name: &str,
 ) -> Result<Option<String>, CliError> {
-    let base_url_flag = matches.get_one::<String>("base-url").cloned();
-    if let Some(ref url) = base_url_flag {
-        crate::output::reject_dangerous_chars(url, "--base-url")?;
-    }
-    let env_var_name = format!("{}_BASE_URL", app_name.to_uppercase().replace('-', "_"));
-    let base_url_env_var = std::env::var(env_var_name).ok();
-    // A selected profile outranks the env var, however it was selected.
-    // Same rung ordering as credentials — see `crate::profiles::outranks_env`.
-    if crate::profiles::outranks_env() {
-        return Ok(base_url_flag
-            .or_else(crate::profiles::base_url)
-            .or(base_url_env_var));
-    }
-    Ok(base_url_flag
-        .or(base_url_env_var)
-        .or_else(crate::profiles::base_url))
+    Ok(resolve_base_url_overrides(matches, app_name)?
+        .effective()
+        .map(|(url, _)| url.to_string()))
 }
 
 /// Resolve the consumer-supplied `User-Agent` suffix from the suffix
@@ -669,5 +760,66 @@ mod tests {
     fn test_is_errors_subcommand_default_no_format() {
         // Plain `cli errors` with no format flag is still recognized.
         assert!(is_errors_subcommand(&args(&["cli", "errors"])));
+    }
+
+    #[test]
+    fn test_base_url_overrides_precedence_and_sources() {
+        let overrides = BaseUrlOverrides {
+            flag: Some("https://flag.example.com".into()),
+            profile: Some("https://profile.example.com".into()),
+            env: Some("https://env.example.com".into()),
+            profile_outranks_env: true,
+        };
+        assert_eq!(
+            overrides.effective(),
+            Some(("https://flag.example.com", BaseUrlSource::Flag))
+        );
+        assert_eq!(
+            overrides.flag_or_env(),
+            Some(("https://flag.example.com", BaseUrlSource::Flag))
+        );
+        assert_eq!(
+            overrides.for_profile(Some("https://target.example.com")),
+            Some(("https://flag.example.com", BaseUrlSource::Flag))
+        );
+
+        let no_flag = BaseUrlOverrides {
+            flag: None,
+            profile: Some("https://staging.example.com".into()),
+            env: Some("https://env.example.com".into()),
+            profile_outranks_env: true,
+        };
+        assert_eq!(
+            no_flag.effective(),
+            Some(("https://staging.example.com", BaseUrlSource::Profile))
+        );
+        assert_eq!(
+            no_flag.flag_or_env(),
+            Some(("https://env.example.com", BaseUrlSource::Env))
+        );
+        // Logging in to a new profile ignores the active staging profile,
+        // falling back to env; logging in to a named profile with its own
+        // base_url uses that profile's base_url.
+        assert_eq!(
+            no_flag.for_profile(None),
+            Some(("https://env.example.com", BaseUrlSource::Env))
+        );
+        assert_eq!(
+            no_flag.for_profile(Some("https://target.example.com")),
+            Some(("https://target.example.com", BaseUrlSource::Profile))
+        );
+
+        let profile_only = BaseUrlOverrides {
+            flag: None,
+            profile: Some("https://staging.example.com".into()),
+            env: None,
+            profile_outranks_env: true,
+        };
+        assert_eq!(profile_only.flag_or_env(), None);
+        assert_eq!(profile_only.for_profile(None), None);
+        assert_eq!(
+            profile_only.for_profile(Some("https://other.example.com")),
+            Some(("https://other.example.com", BaseUrlSource::Profile))
+        );
     }
 }

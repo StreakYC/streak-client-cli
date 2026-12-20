@@ -676,8 +676,14 @@ fn render_json_schema(
             json!(schema.all_of.iter().map(|p| render_property(schemas, p, visited)).collect::<Vec<_>>()),
         );
     }
-    if let Some(ap) = &schema.additional_properties {
-        out.insert("additionalProperties".into(), render_property(schemas, ap, visited));
+    match &schema.additional_properties {
+        Some(crate::openapi::discovery::AdditionalProperties::Bool(b)) => {
+            out.insert("additionalProperties".into(), json!(b));
+        }
+        Some(crate::openapi::discovery::AdditionalProperties::Schema(ap)) => {
+            out.insert("additionalProperties".into(), render_property(schemas, ap, visited));
+        }
+        None => {}
     }
     Value::Object(out)
 }
@@ -783,8 +789,14 @@ fn render_property(
             json!(prop.all_of.iter().map(|p| render_property(schemas, p, visited)).collect::<Vec<_>>()),
         );
     }
-    if let Some(ap) = &prop.additional_properties {
-        out.insert("additionalProperties".into(), render_property(schemas, ap, visited));
+    match &prop.additional_properties {
+        Some(crate::openapi::discovery::AdditionalProperties::Bool(b)) => {
+            out.insert("additionalProperties".into(), json!(b));
+        }
+        Some(crate::openapi::discovery::AdditionalProperties::Schema(ap)) => {
+            out.insert("additionalProperties".into(), render_property(schemas, ap, visited));
+        }
+        None => {}
     }
     Value::Object(out)
 }

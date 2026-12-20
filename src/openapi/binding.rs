@@ -145,6 +145,12 @@ impl OpenApiBinding {
         self
     }
 
+    /// Choose which responses print as lists. See [`ListResponses`](super::ListResponses).
+    pub fn list_responses(mut self, list_responses: super::ListResponses) -> Self {
+        self.inner = self.inner.list_responses(list_responses);
+        self
+    }
+
     /// Pin how multiple auth schemes compose. See [`AuthStrategy`].
     pub fn auth_strategy(mut self, strategy: AuthStrategy) -> Self {
         self.inner = self.inner.auth_strategy(strategy);
@@ -967,7 +973,11 @@ impl Binding for OpenApiBinding {
 
             match result {
                 Some(value) if dry_run => Ok(DispatchResult::Record(value)),
-                Some(value) if crate::table_columns::effective_spec(method).is_some() => {
+                Some(value)
+                    if crate::table_columns::effective_spec(method).is_some()
+                        || pipeline.list_path.is_some()
+                        || pipeline.record =>
+                {
                     Ok(DispatchResult::ValueWithPipeline(value, pipeline))
                 }
                 Some(value) => Ok(DispatchResult::Value(value)),
@@ -1005,12 +1015,11 @@ impl Binding for OpenApiBinding {
             .copied()
             .unwrap_or(false);
         let debug = matches.get_flag("debug");
-        let base_url_override = self.inner.substitute_base_url_vars(
-            crate::cli_args::resolve_base_url_override(matches, &self.inner.name)?,
-            &self.ensure_prepared()?.doc,
-            matches,
-            None,
-        )?;
+        let prepared = self.ensure_prepared()?;
+        let raw_overrides =
+            crate::cli_args::resolve_base_url_overrides(matches, &self.inner.name)?;
+        let base_url_overrides =
+            self.substitute_base_url_overrides(raw_overrides, &prepared.doc, matches)?;
         let http_config = entry.http_config.with_user_agent_suffix_override(
             crate::cli_args::resolve_user_agent_suffix_override(matches),
         );
@@ -1021,7 +1030,7 @@ impl Binding for OpenApiBinding {
             entry.global_headers,
             entry.global_params,
         ).with_quiet(quiet)
-         .with_base_url_override(base_url_override)
+         .with_base_url_overrides(base_url_overrides)
          .with_debug(debug);
         Ok(Some(Box::new(ctx)))
     }
@@ -1040,14 +1049,8 @@ impl Binding for OpenApiBinding {
             .unwrap_or(false);
         let debug = matches.get_flag("debug");
         let prepared = self.ensure_prepared()?;
-        let raw_base_url_override =
-            crate::cli_args::resolve_base_url_override(matches, &self.inner.name)?;
-        // Fill on top of what earlier bindings already resolved, so a binding
-        // whose spec lacks `{region}` can't put the literal template back.
-        let resolve_base_url = |partial: Option<String>| {
-            self.inner
-                .substitute_base_url_vars(partial, &prepared.doc, matches, None)
-        };
+        let raw_overrides =
+            crate::cli_args::resolve_base_url_overrides(matches, &self.inner.name)?;
         let entry = super::app::BindingEntry {
             http_config: entry.http_config.with_user_agent_suffix_override(
                 crate::cli_args::resolve_user_agent_suffix_override(matches),
@@ -1060,13 +1063,37 @@ impl Binding for OpenApiBinding {
                     ctx.add_entry(entry);
                     ctx.debug = debug;
                     ctx.quiet = quiet;
-                    ctx.base_url_override =
-                        resolve_base_url(ctx.base_url_override.take().or(raw_base_url_override))?;
+                    // Fill on top of what earlier bindings already resolved, so a binding
+                    // whose spec lacks `{region}` can't put the literal template back.
+                    let merged_raw = crate::cli_args::BaseUrlOverrides {
+                        flag: ctx.base_url_overrides.flag.take().or(raw_overrides.flag),
+                        profile: ctx
+                            .base_url_overrides
+                            .profile
+                            .take()
+                            .or(raw_overrides.profile),
+                        env: ctx.base_url_overrides.env.take().or(raw_overrides.env),
+                        profile_outranks_env: raw_overrides.profile_outranks_env,
+                    };
+                    ctx.base_url_overrides = self.substitute_base_url_overrides(
+                        merged_raw,
+                        &prepared.doc,
+                        matches,
+                    )?;
+                    ctx.base_url_override = ctx
+                        .base_url_overrides
+                        .effective()
+                        .map(|(url, _)| url.to_string());
                     Ok(Some(ctx as Box<dyn std::any::Any + Send + Sync>))
                 }
                 Err(original) => {
                     // Different binding type — start a new AppContext,
                     // discard the incompatible context.
+                    let base_url_overrides = self.substitute_base_url_overrides(
+                        raw_overrides,
+                        &prepared.doc,
+                        matches,
+                    )?;
                     let ctx = super::AppContext::new(
                         entry.doc,
                         entry.auth_provider,
@@ -1074,13 +1101,15 @@ impl Binding for OpenApiBinding {
                         entry.global_headers,
                         entry.global_params,
                     ).with_quiet(quiet)
-                     .with_base_url_override(resolve_base_url(raw_base_url_override)?)
+                     .with_base_url_overrides(base_url_overrides)
                      .with_debug(debug);
                     let _ = original;
                     Ok(Some(Box::new(ctx)))
                 }
             },
             None => {
+                let base_url_overrides =
+                    self.substitute_base_url_overrides(raw_overrides, &prepared.doc, matches)?;
                 let ctx = super::AppContext::new(
                     entry.doc,
                     entry.auth_provider,
@@ -1088,11 +1117,43 @@ impl Binding for OpenApiBinding {
                     entry.global_headers,
                     entry.global_params,
                 ).with_quiet(quiet)
-                 .with_base_url_override(resolve_base_url(raw_base_url_override)?)
+                 .with_base_url_overrides(base_url_overrides)
                  .with_debug(debug);
                 Ok(Some(Box::new(ctx)))
             }
         }
+    }
+}
+
+impl OpenApiBinding {
+    /// Substitute server variables into each base-URL override source.
+    ///
+    /// Only errors from the highest-precedence (effective) source are
+    /// propagated, matching previous behavior so a shadowed profile or env
+    /// template cannot block a command with a valid higher-precedence override.
+    fn substitute_base_url_overrides(
+        &self,
+        raw: crate::cli_args::BaseUrlOverrides,
+        doc: &crate::openapi::discovery::RestDescription,
+        matches: &clap::ArgMatches,
+    ) -> Result<crate::cli_args::BaseUrlOverrides, CliError> {
+        let effective_source = raw.effective().map(|(_, source)| source);
+        let resolve = |source: crate::cli_args::BaseUrlSource,
+                       partial: Option<String>|
+         -> Result<Option<String>, CliError> {
+            let res = self.inner.substitute_base_url_vars(partial, doc, matches, None);
+            if effective_source == Some(source) {
+                res
+            } else {
+                Ok(res.ok().flatten())
+            }
+        };
+        Ok(crate::cli_args::BaseUrlOverrides {
+            flag: resolve(crate::cli_args::BaseUrlSource::Flag, raw.flag)?,
+            profile: resolve(crate::cli_args::BaseUrlSource::Profile, raw.profile)?,
+            env: resolve(crate::cli_args::BaseUrlSource::Env, raw.env)?,
+            profile_outranks_env: raw.profile_outranks_env,
+        })
     }
 }
 
@@ -1333,7 +1394,9 @@ fn operation_pipeline(
     matched_args: &clap::ArgMatches,
 ) -> Result<crate::formatter::OutputPipeline, CliError> {
     let pipeline = crate::formatter::OutputPipeline::from_matches(root_matches, app_name)
-        .map_err(|e| CliError::Validation(e.to_string()))?;
+        .map_err(|e| CliError::Validation(e.to_string()))?
+        .with_list_path(method.pagination.as_ref().map(|p| p.results().to_string()))
+        .with_record(method.record_response);
     let Some(mut spec) = crate::table_columns::effective_spec(method) else {
         return Ok(pipeline);
     };
@@ -1610,5 +1673,167 @@ mod tests {
             params.iter().any(|p| p.name == "region"),
             "root-only param must still be merged in"
         );
+    }
+
+    #[test]
+    #[serial_test::serial]
+    fn binding_context_exposes_base_url_override_sources() {
+        use crate::binding::Binding;
+        use crate::cli_args::BaseUrlSource;
+        use crate::profiles::ResolvedProfile;
+
+        let spec = r#"openapi: "3.0.3"
+info:
+  title: Test
+  version: "1.0"
+servers:
+  - url: https://api.example.com
+paths:
+  /ping:
+    get:
+      operationId: ping
+      responses:
+        "200":
+          description: ok
+"#;
+        let mut binding = OpenApiBinding::new().spec(spec);
+        binding.inner.name = "test-cli".into();
+
+        let cmd = clap::Command::new("test-cli")
+            .arg(clap::Arg::new("base-url").long("base-url").global(true))
+            .arg(
+                clap::Arg::new("debug")
+                    .long("debug")
+                    .action(clap::ArgAction::SetTrue)
+                    .global(true),
+            )
+            .arg(
+                clap::Arg::new("quiet")
+                    .long("quiet")
+                    .action(clap::ArgAction::SetTrue)
+                    .global(true),
+            );
+
+        let mut profile = ResolvedProfile::default();
+        profile.name = "staging".into();
+        profile.base_url = Some("https://api.stage-us1.example.com".into());
+        crate::profiles::install_for_tests(Some(profile));
+
+        // 1. Active profile supplies base_url, no --base-url flag:
+        let matches = cmd.clone().try_get_matches_from(["test-cli"]).unwrap();
+        let ctx_box = binding
+            .merge_binding_context(&matches, None)
+            .unwrap()
+            .unwrap();
+        let ctx = ctx_box.downcast::<super::super::AppContext>().unwrap();
+        assert_eq!(
+            ctx.base_url_override(),
+            Some("https://api.stage-us1.example.com")
+        );
+        assert_eq!(ctx.base_url_override_source(), Some(BaseUrlSource::Profile));
+        assert_eq!(ctx.base_url_overrides().flag_or_env(), None);
+        assert_eq!(ctx.base_url_overrides().for_profile(None), None);
+        assert_eq!(
+            ctx.base_url_overrides()
+                .for_profile(Some("https://api.dev.example.com")),
+            Some(("https://api.dev.example.com", BaseUrlSource::Profile))
+        );
+
+        // 2. --base-url flag wins over active profile while keeping profile recorded:
+        let matches_flag = cmd
+            .try_get_matches_from(["test-cli", "--base-url", "https://api.flag.example.com"])
+            .unwrap();
+        let ctx_box = binding
+            .merge_binding_context(&matches_flag, None)
+            .unwrap()
+            .unwrap();
+        let ctx = ctx_box.downcast::<super::super::AppContext>().unwrap();
+        assert_eq!(
+            ctx.base_url_override(),
+            Some("https://api.flag.example.com")
+        );
+        assert_eq!(ctx.base_url_override_source(), Some(BaseUrlSource::Flag));
+        assert_eq!(
+            ctx.base_url_overrides().flag.as_deref(),
+            Some("https://api.flag.example.com")
+        );
+        assert_eq!(
+            ctx.base_url_overrides().profile.as_deref(),
+            Some("https://api.stage-us1.example.com")
+        );
+
+        crate::profiles::install_for_tests(None);
+    }
+
+    #[test]
+    #[serial_test::serial]
+    fn shadowed_invalid_profile_template_does_not_block_flag_override() {
+        use crate::binding::Binding;
+        use crate::cli_args::BaseUrlSource;
+        use crate::profiles::ResolvedProfile;
+
+        let spec = r#"openapi: "3.0.3"
+info:
+  title: Test
+  version: "1.0"
+servers:
+  - url: https://api.example.com/{tenant}
+    variables:
+      tenant:
+        default: "a/b"
+paths:
+  /ping:
+    get:
+      operationId: ping
+      responses:
+        "200":
+          description: ok
+"#;
+        let mut binding = OpenApiBinding::new().spec(spec);
+        binding.inner.name = "test-cli".into();
+
+        let cmd = clap::Command::new("test-cli")
+            .arg(clap::Arg::new("base-url").long("base-url").global(true))
+            .arg(
+                clap::Arg::new("debug")
+                    .long("debug")
+                    .action(clap::ArgAction::SetTrue)
+                    .global(true),
+            );
+
+        // Profile template puts `{tenant}` (a pinned value containing `/`,
+        // valid in the spec's path) in the hostname, which fails hostname
+        // validation if evaluated as the effective override.
+        let mut profile = ResolvedProfile::default();
+        profile.name = "bad".into();
+        profile.base_url = Some("https://{tenant}.example.com".into());
+        profile
+            .server_variables
+            .insert("tenant".into(), "a/b".into());
+        crate::profiles::install_for_tests(Some(profile));
+
+        // Without --base-url, the effective profile template fails validation:
+        let matches_no_flag = cmd.clone().try_get_matches_from(["test-cli"]).unwrap();
+        assert!(binding
+            .merge_binding_context(&matches_no_flag, None)
+            .is_err());
+
+        // With a valid --base-url, the shadowed profile template must not block:
+        let matches_flag = cmd
+            .try_get_matches_from(["test-cli", "--base-url", "https://api.valid.example.com"])
+            .unwrap();
+        let ctx_box = binding
+            .merge_binding_context(&matches_flag, None)
+            .unwrap()
+            .unwrap();
+        let ctx = ctx_box.downcast::<super::super::AppContext>().unwrap();
+        assert_eq!(
+            ctx.base_url_override(),
+            Some("https://api.valid.example.com")
+        );
+        assert_eq!(ctx.base_url_override_source(), Some(BaseUrlSource::Flag));
+        assert_eq!(ctx.base_url_overrides().profile, None);
+
+        crate::profiles::install_for_tests(None);
     }
 }

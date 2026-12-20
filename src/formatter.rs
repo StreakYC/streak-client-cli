@@ -66,6 +66,13 @@ pub struct OutputPipeline {
     /// Non-table formats keep only these fields of each record; `table`
     /// output uses `table_columns`.
     pub projection: Option<Vec<crate::table_columns::TableColumn>>,
+    /// Dotted path to the rows of a list response, from the operation's
+    /// `x-fern-pagination` `results`. `table`, `csv` and `jsonl` render the
+    /// array there instead of guessing which field holds the rows.
+    pub list_path: Option<String>,
+    /// The response is one resource, not a list: `table`, `csv` and `jsonl`
+    /// render an object as a single record even when it has array fields.
+    pub record: bool,
 }
 
 impl OutputPipeline {
@@ -140,7 +147,21 @@ impl OutputPipeline {
             table_page_widths: Default::default(),
             confirmation: None,
             projection: None,
+            list_path: None,
+            record: false,
         })
+    }
+
+    /// Render `table`, `csv` and `jsonl` rows from the array at `path`.
+    pub fn with_list_path(mut self, path: Option<String>) -> Self {
+        self.list_path = path;
+        self
+    }
+
+    /// Render an object response as one record. See [`Self::record`].
+    pub fn with_record(mut self, record: bool) -> Self {
+        self.record = record;
+        self
     }
 
     /// Render `table` output with these columns instead of every field.
@@ -153,6 +174,18 @@ impl OutputPipeline {
     }
 
     fn render(&self, value: &Value, paginated: bool, is_first_page: bool) -> String {
+        // `--query` has already reshaped the response; its result is not a page.
+        // `--properties` picks row fields, so it reads the rows in every format.
+        let rows = match (&self.format, &self.list_path, &self.query) {
+            (format, Some(path), None)
+                if matches!(format, OutputFormat::Table | OutputFormat::Csv | OutputFormat::Jsonl)
+                    || self.projection.is_some() =>
+            {
+                results_at(value, path)
+            }
+            _ => None,
+        };
+        let value = rows.as_deref().unwrap_or(value);
         let projected;
         let value = match (&self.format, &self.projection) {
             (OutputFormat::Table, _) | (_, None) => value,
@@ -177,6 +210,14 @@ impl OutputPipeline {
             };
             if let Some(rendered) = rendered {
                 return rendered;
+            }
+        }
+        if self.record && self.query.is_none() && value.is_object() {
+            match self.format {
+                OutputFormat::Table => return format_record_table(value),
+                OutputFormat::Csv => return format_csv(&Value::Array(vec![value.clone()])),
+                OutputFormat::Jsonl => return serde_json::to_string(value).unwrap_or_default(),
+                _ => {}
             }
         }
         if paginated && self.format == OutputFormat::Table {
@@ -530,19 +571,50 @@ fn format_jsonl_array(arr: &[Value]) -> String {
 /// APIs often return lists as `{ "collection": [...], "pagination": {...} }`
 /// where the array key varies by resource type.
 pub(crate) fn extract_items(value: &Value) -> Option<(&str, &Vec<Value>)> {
-    if let Value::Object(obj) = value {
-        for (key, val) in obj {
-            if key == "nextPageToken" || key == "kind" || key.starts_with('_') {
-                continue;
-            }
-            if let Value::Array(arr) = val {
-                if !arr.is_empty() {
-                    return Some((key, arr));
-                }
-            }
+    list_field(value).filter(|(_, arr)| !arr.is_empty())
+}
+
+/// The array field of a list envelope, empty or not.
+///
+/// An object counts as an envelope only when exactly one of its fields is
+/// an array. A record with several array fields (`{id, addresses: [...],
+/// contacts: []}`) is a single resource, not a list of one of them.
+pub(crate) fn list_field(value: &Value) -> Option<(&str, &Vec<Value>)> {
+    let Value::Object(obj) = value else {
+        return None;
+    };
+    let mut arrays = obj.iter().filter_map(|(key, val)| match val {
+        Value::Array(arr)
+            if !(key == "nextPageToken" || key == "kind" || key.starts_with('_')) =>
+        {
+            Some((key.as_str(), arr))
         }
+        _ => None,
+    });
+    let first = arrays.next()?;
+    arrays.next().is_none().then_some(first)
+}
+
+/// The rows at the operation's declared results path (`x-fern-pagination`
+/// `results`): the array there in one page, or the rows of every page
+/// when `value` holds the pages buffered by `--page-all`.
+fn results_at<'a>(value: &'a Value, path: &str) -> Option<std::borrow::Cow<'a, Value>> {
+    let pointer = format!("/{}", path.replace('.', "/"));
+    let rows = |page: &'a Value| {
+        page.is_object()
+            .then(|| page.pointer(&pointer))
+            .flatten()
+            .filter(|v| v.is_array())
+    };
+    if let Some(rows) = rows(value) {
+        return Some(std::borrow::Cow::Borrowed(rows));
     }
-    None
+    let pages = value.as_array().filter(|p| !p.is_empty())?;
+    let mut all = Vec::new();
+    for page in pages {
+        all.extend(rows(page)?.as_array()?.iter().cloned());
+    }
+    Some(std::borrow::Cow::Owned(Value::Array(all)))
 }
 
 fn format_table(value: &Value) -> String {
@@ -1172,6 +1244,8 @@ mod tests {
             table_page_widths: Default::default(),
             confirmation: None,
             projection: None,
+            list_path: None,
+            record: false,
             format: OutputFormat::Table,
             color_mode: ColorMode::Never,
             quiet: false,
@@ -1206,6 +1280,8 @@ mod tests {
             table_page_widths: Default::default(),
             confirmation: None,
             projection: None,
+            list_path: None,
+            record: false,
             format: OutputFormat::Json,
             color_mode: ColorMode::Never,
             quiet: false,
@@ -1227,6 +1303,8 @@ mod tests {
             table_page_widths: Default::default(),
             confirmation: None,
             projection: None,
+            list_path: None,
+            record: false,
             format: OutputFormat::Table,
             color_mode: ColorMode::Never,
             quiet: true,
@@ -1241,6 +1319,8 @@ mod tests {
             table_page_widths: Default::default(),
             confirmation: None,
             projection: None,
+            list_path: None,
+            record: false,
             format: OutputFormat::Table,
             color_mode: ColorMode::Never,
             quiet: false,
@@ -1405,6 +1485,109 @@ mod tests {
         let (key, items) = extract_items(&val).unwrap();
         assert_eq!(key, "files");
         assert_eq!(items.len(), 1);
+    }
+
+    #[test]
+    fn test_extract_items_skips_records_with_several_array_fields() {
+        let val = json!({"id": "1", "addresses": [{"city": "SF"}], "contacts": []});
+        assert!(extract_items(&val).is_none());
+    }
+
+    #[test]
+    fn table_shows_a_record_with_several_array_fields_as_a_record() {
+        let val = json!({
+            "id": "lead_123",
+            "display_name": "Acme",
+            "addresses": [{"city": "San Francisco", "country": "US"}],
+            "contacts": []
+        });
+        let output = format_value(&val, &OutputFormat::Table);
+        assert!(output.contains("lead_123"), "{output}");
+        assert!(output.contains("display_name"), "{output}");
+        assert!(output.contains("addresses"), "{output}");
+    }
+
+    #[test]
+    fn list_path_picks_the_declared_results_array() {
+        let mut pipeline = OutputPipeline::from_matches(&matches_for(&["t", "--format", "table"]), "t")
+            .unwrap()
+            .with_list_path(Some("page.data".to_string()));
+        let val = json!({
+            "page": {"data": [{"id": "row_a"}, {"id": "row_b"}]},
+            "warnings": [{"code": "slow"}]
+        });
+        let output = pipeline.render(&val, false, true);
+        assert!(output.contains("row_a") && output.contains("row_b"), "{output}");
+        assert!(!output.contains("slow"), "{output}");
+        pipeline.format = OutputFormat::Json;
+        assert!(pipeline.render(&val, false, true).contains("slow"));
+    }
+
+    #[test]
+    fn list_path_feeds_properties_in_json() {
+        let mut pipeline = OutputPipeline::from_matches(&matches_for(&["t", "--format", "json"]), "t")
+            .unwrap()
+            .with_list_path(Some("data".to_string()));
+        pipeline.projection =
+            Some(vec![serde_json::from_value(json!({"header": "sid", "path": "sid"})).unwrap()]);
+        let page = json!({"data": [{"sid": "row_a"}], "warnings": [{"code": "slow"}]});
+        let output = pipeline.render(&page, false, true);
+        assert!(output.contains("row_a"), "{output}");
+    }
+
+    #[test]
+    fn record_pipeline_renders_an_object_with_one_array_as_a_record() {
+        let val = json!({
+            "id": "pipe_123",
+            "name": "Sales",
+            "statuses": [{"id": "stat_1", "label": "Active"}, {"id": "stat_2", "label": "Won"}]
+        });
+        let render = |format: &str, record: bool| {
+            OutputPipeline::from_matches(&matches_for(&["t", "--format", format]), "t")
+                .unwrap()
+                .with_record(record)
+                .render(&val, false, true)
+        };
+        assert!(!render("table", false).contains("pipe_123"));
+        let table = render("table", true);
+        assert!(table.contains("pipe_123") && table.contains("Sales") && table.contains("statuses"), "{table}");
+        let csv = render("csv", true);
+        assert_eq!(csv.lines().count(), 2, "{csv}");
+        assert!(csv.starts_with("id,name,statuses"), "{csv}");
+        assert_eq!(render("jsonl", true), serde_json::to_string(&val).unwrap());
+        let rows = render("table", true);
+        assert!(!rows.contains("stat_2  Won"), "{rows}");
+        let array = json!([{"id": "a"}, {"id": "b"}]);
+        let list = OutputPipeline::from_matches(&matches_for(&["t", "--format", "jsonl"]), "t")
+            .unwrap()
+            .with_record(true)
+            .render(&array, false, true);
+        assert_eq!(list.lines().count(), 2, "{list}");
+    }
+
+    #[test]
+    fn list_path_is_ignored_after_query() {
+        let mut pipeline = OutputPipeline::from_matches(&matches_for(&["t", "--format", "jsonl"]), "t")
+            .unwrap()
+            .with_list_path(Some("data".to_string()));
+        pipeline.query = Some("data".to_string());
+        let selected = json!([{"id": "row_a", "data": [{"nested": "x"}]}]);
+        let output = pipeline.render(&selected, false, true);
+        assert!(output.contains("row_a"), "{output}");
+    }
+
+    #[test]
+    fn list_path_collects_rows_from_buffered_pages() {
+        let pipeline = OutputPipeline::from_matches(&matches_for(&["t", "--format", "jsonl"]), "t")
+            .unwrap()
+            .with_list_path(Some("data".to_string()));
+        let pages = json!([
+            {"data": [{"id": "row_a"}], "warnings": []},
+            {"data": [{"id": "row_b"}], "warnings": []}
+        ]);
+        let output = pipeline.render(&pages, false, true);
+        assert_eq!(output.lines().count(), 2, "{output}");
+        assert!(!output.contains("warnings"), "{output}");
     }
 
     #[test]
@@ -1882,6 +2065,8 @@ mod tests {
             table_page_widths: Default::default(),
             confirmation: None,
             projection: None,
+            list_path: None,
+            record: false,
             format: OutputFormat::Json,
             color_mode: ColorMode::Never,
             quiet: false,
@@ -1907,6 +2092,8 @@ mod tests {
             table_page_widths: Default::default(),
             confirmation: None,
             projection: None,
+            list_path: None,
+            record: false,
             format: OutputFormat::Json,
             color_mode: ColorMode::Never,
             quiet: false,
@@ -1937,6 +2124,8 @@ mod tests {
             table_page_widths: Default::default(),
             confirmation: None,
             projection: None,
+            list_path: None,
+            record: false,
             format: OutputFormat::Json,
             color_mode: ColorMode::Never,
             quiet: true,
@@ -1983,6 +2172,8 @@ mod tests {
             table_page_widths: Default::default(),
             confirmation: None,
             projection: None,
+            list_path: None,
+            record: false,
             format: OutputFormat::Json,
             color_mode: ColorMode::Never,
             quiet: false,
@@ -2006,6 +2197,8 @@ mod tests {
             table_page_widths: Default::default(),
             confirmation: None,
             projection: None,
+            list_path: None,
+            record: false,
             format: OutputFormat::Json,
             color_mode: ColorMode::Never,
             quiet: false,
@@ -2026,6 +2219,8 @@ mod tests {
             table_page_widths: Default::default(),
             confirmation: None,
             projection: None,
+            list_path: None,
+            record: false,
             format: OutputFormat::Json,
             color_mode: ColorMode::Never,
             quiet: false,
@@ -2054,6 +2249,8 @@ mod tests {
             table_page_widths: Default::default(),
             confirmation: None,
             projection: None,
+            list_path: None,
+            record: false,
             format: OutputFormat::Raw,
             color_mode: ColorMode::Never,
             quiet: false,
@@ -2077,6 +2274,8 @@ mod tests {
                 table_page_widths: Default::default(),
                 confirmation: None,
                 projection: None,
+                list_path: None,
+                record: false,
                 format: fmt,
                 color_mode: ColorMode::Never,
                 quiet: false,
@@ -2226,6 +2425,8 @@ mod tests {
             table_page_widths: Default::default(),
             confirmation: None,
             projection: None,
+            list_path: None,
+            record: false,
             format: OutputFormat::Jsonl,
             color_mode: ColorMode::Never,
             quiet: false,
@@ -2261,6 +2462,8 @@ mod tests {
             table_page_widths: Default::default(),
             confirmation: None,
             projection: None,
+            list_path: None,
+            record: false,
             format: OutputFormat::Http,
             color_mode: ColorMode::Never,
             quiet: false,
@@ -2284,6 +2487,8 @@ mod tests {
                 table_page_widths: Default::default(),
                 confirmation: None,
                 projection: None,
+                list_path: None,
+                record: false,
                 format: fmt,
                 color_mode: ColorMode::Never,
                 quiet: false,

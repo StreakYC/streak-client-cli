@@ -623,6 +623,10 @@ fn rename_resource_schema_refs(resource: &mut RestResource, renames: &HashMap<St
 
 fn rename_schema_refs(schema: &mut JsonSchema, renames: &HashMap<String, String>) {
     rename_ref(&mut schema.schema_ref, renames);
+    let additional_schema = match &mut schema.additional_properties {
+        Some(crate::openapi::discovery::AdditionalProperties::Schema(ap)) => Some(ap.as_mut()),
+        _ => None,
+    };
     let nested = schema
         .properties
         .values_mut()
@@ -630,7 +634,7 @@ fn rename_schema_refs(schema: &mut JsonSchema, renames: &HashMap<String, String>
         .chain(schema.one_of.iter_mut())
         .chain(schema.any_of.iter_mut())
         .chain(schema.all_of.iter_mut())
-        .chain(schema.additional_properties.as_deref_mut());
+        .chain(additional_schema);
     for prop in nested {
         rename_property_refs(prop, renames);
     }
@@ -638,6 +642,10 @@ fn rename_schema_refs(schema: &mut JsonSchema, renames: &HashMap<String, String>
 
 fn rename_property_refs(prop: &mut JsonSchemaProperty, renames: &HashMap<String, String>) {
     rename_ref(&mut prop.schema_ref, renames);
+    let additional_schema = match &mut prop.additional_properties {
+        Some(crate::openapi::discovery::AdditionalProperties::Schema(ap)) => Some(ap.as_mut()),
+        _ => None,
+    };
     let nested = prop
         .properties
         .values_mut()
@@ -645,7 +653,7 @@ fn rename_property_refs(prop: &mut JsonSchemaProperty, renames: &HashMap<String,
         .chain(prop.one_of.iter_mut())
         .chain(prop.any_of.iter_mut())
         .chain(prop.all_of.iter_mut())
-        .chain(prop.additional_properties.as_deref_mut());
+        .chain(additional_schema);
     for child in nested {
         rename_property_refs(child, renames);
     }
@@ -1606,6 +1614,8 @@ pub struct CliApp {
     /// How operations become `<group> <method>` commands. See
     /// [`Self::command_naming`].
     command_naming: crate::openapi::CommandNaming,
+    /// Which responses print as lists. See [`Self::list_responses`].
+    list_responses: crate::openapi::ListResponses,
     /// Global parameters registered via [`global_parameter`](Self::global_parameter).
     /// These are merged with (and take precedence over) parameters parsed
     /// from the spec's `x-fern-global-parameters` extension, letting the
@@ -1633,6 +1643,7 @@ impl CliApp {
             audiences: Vec::new(),
             builder_global_parameters: Vec::new(),
             command_naming: crate::openapi::CommandNaming::Default,
+            list_responses: crate::openapi::ListResponses::Detect,
         }
     }
 
@@ -1641,6 +1652,20 @@ impl CliApp {
     pub fn command_naming(mut self, naming: crate::openapi::CommandNaming) -> Self {
         self.command_naming = naming;
         self
+    }
+
+    /// Choose which responses table, CSV and JSONL output read as a list
+    /// of rows. See [`ListResponses`](crate::openapi::ListResponses).
+    pub fn list_responses(mut self, list_responses: crate::openapi::ListResponses) -> Self {
+        self.list_responses = list_responses;
+        self
+    }
+
+    fn spec_options(&self) -> crate::openapi::SpecOptions {
+        crate::openapi::SpecOptions {
+            naming: self.command_naming,
+            list_responses: self.list_responses,
+        }
     }
 
     /// Pin the CLI surface to operations tagged with one of the given
@@ -2045,7 +2070,7 @@ impl CliApp {
 
             // 2. Apply Fern-style overrides (deep-merge) on top.
             let spec_doc = if entry.overrides.is_empty() {
-                crate::openapi::load_openapi_spec_with_naming(&effective_yaml, &self.name, self.command_naming)?
+                crate::openapi::load_openapi_spec_with_options(&effective_yaml, &self.name, self.spec_options())?
             } else {
                 let mut value: serde_yaml::Value = serde_yaml::from_str(&effective_yaml)
                     .map_err(|e| CliError::Discovery(
@@ -2058,7 +2083,7 @@ impl CliApp {
                         ))?;
                     value = crate::openapi::deep_merge_yaml(value, override_value);
                 }
-                crate::openapi::load_openapi_spec_from_value_with_naming(value, &self.name, self.command_naming)?
+                crate::openapi::load_openapi_spec_from_value_with_options(value, &self.name, self.spec_options())?
             };
             let mut spec_doc = spec_doc;
             for (path, help) in nested_group_help(&spec_doc, &entry.prefix_path) {
@@ -3110,10 +3135,14 @@ pub struct AppContext {
     /// `OutputPipeline` by [`AppContext::execute`] so custom commands
     /// honor the flag.
     pub(crate) quiet: bool,
-    /// Base URL override resolved from `--base-url` / `{NAME}_BASE_URL`.
-    /// Threaded into `invoke()` so custom command handlers respect the
-    /// override the same way direct CLI dispatch does.
+    /// Base URL override resolved from `--base-url` / active profile /
+    /// `{NAME}_BASE_URL`. Threaded into `invoke()` so custom command handlers
+    /// respect the override the same way direct CLI dispatch does.
     pub(crate) base_url_override: Option<String>,
+    /// Per-source base-URL overrides (`--base-url`, active profile, and
+    /// `{NAME}_BASE_URL`) so custom commands that target a different profile
+    /// can inspect or bypass the active profile's `base_url`.
+    pub(crate) base_url_overrides: crate::cli_args::BaseUrlOverrides,
     /// Whether `--debug` was passed on the command line. Stored for
     /// use by the executor (DBO-1.3) to dump HTTP traffic to stderr.
     pub(crate) debug: bool,
@@ -3131,6 +3160,7 @@ impl AppContext {
             entries: vec![BindingEntry { doc, auth_provider, http_config, global_headers, global_params }],
             quiet: false,
             base_url_override: None,
+            base_url_overrides: crate::cli_args::BaseUrlOverrides::default(),
             debug: false,
         }
     }
@@ -3140,8 +3170,14 @@ impl AppContext {
         self
     }
 
-    pub(crate) fn with_base_url_override(mut self, base_url_override: Option<String>) -> Self {
-        self.base_url_override = base_url_override;
+    pub(crate) fn with_base_url_overrides(
+        mut self,
+        base_url_overrides: crate::cli_args::BaseUrlOverrides,
+    ) -> Self {
+        self.base_url_override = base_url_overrides
+            .effective()
+            .map(|(url, _)| url.to_string());
+        self.base_url_overrides = base_url_overrides;
         self
     }
 
@@ -3292,6 +3328,8 @@ impl AppContext {
             table_page_widths: Default::default(),
             confirmation: None,
             projection: None,
+            list_path: None,
+            record: false,
         };
         let extra_headers = self.extra_headers_for_entry(entry, method, params_json)?;
         let filtered_global_params = self.extra_global_params_for_entry(entry, method, params_json);
@@ -3486,10 +3524,27 @@ impl AppContext {
         &self.entries[0].http_config
     }
 
-    /// Returns the base-URL override resolved from `--base-url` /
-    /// `{NAME}_BASE_URL`, or `None` if not set.
+    /// Returns the base-URL override resolved from `--base-url`, the active
+    /// profile's `base_url`, or `{NAME}_BASE_URL`, or `None` if not set.
     pub fn base_url_override(&self) -> Option<&str> {
         self.base_url_override.as_deref()
+    }
+
+    /// Returns which source supplied [`Self::base_url_override`], or `None`
+    /// if no base-URL override is active.
+    pub fn base_url_override_source(&self) -> Option<crate::cli_args::BaseUrlSource> {
+        self.base_url_overrides.effective().map(|(_, source)| source)
+    }
+
+    /// Returns the base-URL overrides broken down by source (`--base-url`
+    /// flag, active profile, and `{NAME}_BASE_URL` env var), with any
+    /// `{var}` server-variable placeholders substituted.
+    ///
+    /// Useful for custom commands (such as `login`) that operate on a profile
+    /// other than the currently active one and therefore need `--base-url` /
+    /// env without mixing in the active profile's `base_url`.
+    pub fn base_url_overrides(&self) -> &crate::cli_args::BaseUrlOverrides {
+        &self.base_url_overrides
     }
 
     /// The base URL requests from this context go to, resolved the same way
@@ -5997,8 +6052,16 @@ mod tests {
         let tmp = tempfile::NamedTempFile::new().unwrap();
         std::fs::write(tmp.path(), b"hello").unwrap();
         let path = tmp.path().to_str().unwrap();
-        let data_ref = format!(r#"{{"content":"@data://{path}","filename":"a.txt"}}"#);
-        let text_ref = format!(r#"{{"content":"@{path}","filename":"b.txt"}}"#);
+        let data_ref = serde_json::json!({
+            "content": format!("@data://{path}"),
+            "filename": "a.txt",
+        })
+        .to_string();
+        let text_ref = serde_json::json!({
+            "content": format!("@{path}"),
+            "filename": "b.txt",
+        })
+        .to_string();
         let method = object_list_method("attachments");
         let matches = object_list_matches("attachments", &[&data_ref, &text_ref]);
         let result = collect_params_from_flags(&matches, &method, None).unwrap();
@@ -6016,7 +6079,8 @@ mod tests {
         let tmp = tempfile::NamedTempFile::new().unwrap();
         std::fs::write(tmp.path(), b"hello").unwrap();
         let path = tmp.path().to_str().unwrap();
-        let value = format!(r#"[{{"type":"text/plain","value":"@{path}"}}]"#);
+        let value =
+            serde_json::json!([{"type": "text/plain", "value": format!("@{path}")}]).to_string();
         let method = object_list_method("content");
         let matches = object_list_matches("content", &[&value]);
         let result = collect_params_from_flags(&matches, &method, None).unwrap();

@@ -6,7 +6,7 @@
 //! ## Type Categories
 //!
 //! - **Request/Response Types**: 63 types for API operations
-//! - **Model Types**: 150 types for data representation
+//! - **Model Types**: 151 types for data representation
 
 pub mod boxes_box_field_update_body_value;
 pub mod boxes_get_timeline_request_direction;
@@ -121,6 +121,7 @@ pub mod search_results;
 pub mod shared_calendar_event;
 pub mod shared_draft;
 pub mod snippet;
+pub mod snippet_template;
 pub mod status;
 pub mod task_status;
 pub mod task;
@@ -335,6 +336,7 @@ pub use search_results::SearchResults;
 pub use shared_calendar_event::SharedCalendarEvent;
 pub use shared_draft::SharedDraft;
 pub use snippet::Snippet;
+pub use snippet_template::SnippetTemplate;
 pub use status::Status;
 pub use task_status::TaskStatus;
 pub use task::Task;

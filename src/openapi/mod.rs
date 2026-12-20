@@ -17,5 +17,7 @@ pub(crate) use self::app::shadow_global_where_long_is_taken;
 pub use self::overlay::{apply_overlay, apply_overlays_to_spec, parse_overlay, validate_overlay};
 pub use self::parser::{
     deep_merge_yaml, load_openapi_spec, load_openapi_spec_from_value,
-    load_openapi_spec_from_value_with_naming, load_openapi_spec_with_naming, CommandNaming,
+    load_openapi_spec_from_value_with_naming, load_openapi_spec_from_value_with_options,
+    load_openapi_spec_with_naming, load_openapi_spec_with_options, CommandNaming, ListResponses,
+    SpecOptions,
 };
