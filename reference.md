@@ -5,16 +5,14 @@ Full command reference for `streak`.
 ## Commands
 
 - [`streak api-keys`](#streak-api-keys)
-- [`streak auth`](#streak-auth)
 - [`streak boxes`](#streak-boxes)
 - [`streak comments`](#streak-comments)
-- [`streak completion`](#streak-completion)
 - [`streak contacts`](#streak-contacts)
-- [`streak man`](#streak-man)
 - [`streak meetings`](#streak-meetings)
 - [`streak organizations`](#streak-organizations)
-- [`streak pipeline-stages`](#streak-pipeline-stages)
 - [`streak pipelines`](#streak-pipelines)
+- [`streak pipelines fields`](#streak-pipelines-fields)
+- [`streak pipelines stages`](#streak-pipelines-stages)
 - [`streak search`](#streak-search)
 - [`streak snippets`](#streak-snippets)
 - [`streak tasks`](#streak-tasks)
@@ -56,40 +54,6 @@ List API keys
 |------|------|----------|-------------|
 | `--limit` | `integer (int32)` | No | Number of items to return. |
 | `--page` | `integer (int32)` | No | Zero-based page number |
-
-<!-- fern:cli:start -->
----
-
-### `streak auth`
-
-#### `streak auth login`
-
-Authenticate this CLI (runs the declared OAuth flow, or pastes a token)
-
-| Flag | Type | Required | Description |
-|------|------|----------|-------------|
-| `--from-env` | `bool` | No | Capture the credential from this CLI's own environment variables into the active profile's keyring slot, instead of reading it from stdin |
-| `--with-token` | `bool` | No | Bypass any declared OAuth flow; read a token from stdin into the keyring |
-| `--scheme` | `scheme` | No | Auth scheme name (required when multiple are declared) |
-| `--no-browser` | `bool` | No | Don't auto-open a browser (PKCE / device-code flows) |
-
-#### `streak auth logout`
-
-Remove stored credentials from the keyring
-
-| Flag | Type | Required | Description |
-|------|------|----------|-------------|
-| `--scheme` | `scheme` | No | Auth scheme name (required when multiple schemes have stored credentials) |
-
-#### `streak auth status`
-
-Show every credential source for each declared scheme
-
-| Flag | Type | Required | Description |
-|------|------|----------|-------------|
-| `--json` | `bool` | No | Emit machine-readable JSON (for agents) |
-
-<!-- fern:cli:end -->
 
 ---
 
@@ -408,19 +372,6 @@ Update comment
 | `--mentions` | `object[]` | No | New mention ranges for the comment text. Omit this field to keep existing mentions unchanged. |
 | `--message` | `string` | No | New comment text. Omit this field to keep the existing comment text unchanged. |
 
-<!-- fern:cli:start -->
----
-
-### `streak completion`
-
-Set up tab completion
-
-| Flag | Type | Required | Description |
-|------|------|----------|-------------|
-| `<shell>` | `shell` | No | Print the script for this shell (bash, zsh, fish, powershell, elvish). Omit to enable completion for the shell you're using |
-
-<!-- fern:cli:end -->
-
 ---
 
 ### `streak contacts`
@@ -602,15 +553,6 @@ Sets one custom text field value on a contact. An empty string clears its text.
 | `--team-key` | `string` | Yes |  |
 | `--json` | `JSON|-` | No | Request body as JSON (or `-` to read from stdin) |
 | `--value` | `string` | Yes | Text to store. Use an empty string to clear the text. |
-
-<!-- fern:cli:start -->
----
-
-### `streak man`
-
-Generate a man page (roff format)
-
-<!-- fern:cli:end -->
 
 ---
 
@@ -863,88 +805,7 @@ Sets one custom text field value on an organization. An empty string clears its 
 
 ---
 
-### `streak pipeline-stages`
-
-#### `streak pipeline-stages create-stage`
-
-Creates a stage at the end of the pipeline's stage order.
-
-`POST /v2/pipelines/{pipelineKey}/stages`
-
-| Flag | Type | Required | Description |
-|------|------|----------|-------------|
-| `--pipeline-key` | `string` | Yes |  |
-| `--json` | `JSON|-` | No | Request body as JSON (or `-` to read from stdin) |
-| `--color` | `object` | No | Custom stage colors. Omit or set to null to use the pipeline theme. |
-| `--color.background-color` | `string` | No | Background color as a CSS color string. |
-| `--color.foreground-color` | `string` | No | Foreground color as a CSS color string. |
-| `--name` | `string` | Yes | Nonempty name of the new stage. |
-
-#### `streak pipeline-stages delete-stage`
-
-Deletes an empty stage. The final stage in a pipeline cannot be deleted.
-
-`DELETE /v2/pipelines/{pipelineKey}/stages/{stageKey}`
-
-| Flag | Type | Required | Description |
-|------|------|----------|-------------|
-| `--pipeline-key` | `string` | Yes |  |
-| `--stage-key` | `string` | Yes |  |
-
-#### `streak pipeline-stages get-stage`
-
-Get stage
-
-`GET /v2/pipelines/{pipelineKey}/stages/{stageKey}`
-
-| Flag | Type | Required | Description |
-|------|------|----------|-------------|
-| `--pipeline-key` | `string` | Yes |  |
-| `--stage-key` | `string` | Yes |  |
-
-#### `streak pipeline-stages list-stages`
-
-List stages
-
-`GET /v2/pipelines/{pipelineKey}/stages`
-
-| Flag | Type | Required | Description |
-|------|------|----------|-------------|
-| `--pipeline-key` | `string` | Yes |  |
-
-#### `streak pipeline-stages update-stage`
-
-Update stage
-
-`POST /v2/pipelines/{pipelineKey}/stages/{stageKey}`
-
-| Flag | Type | Required | Description |
-|------|------|----------|-------------|
-| `--pipeline-key` | `string` | Yes |  |
-| `--stage-key` | `string` | Yes |  |
-| `--json` | `JSON|-` | No | Request body as JSON (or `-` to read from stdin) |
-| `--color` | `object` | No | Custom stage colors. Set both foregroundColor and backgroundColor to empty strings to reset to the pipeline theme. |
-| `--color.background-color` | `string` | No | Background color as a CSS color string. |
-| `--color.foreground-color` | `string` | No | Foreground color as a CSS color string. |
-| `--name` | `string` | No | Nonempty new stage name. |
-
----
-
 ### `streak pipelines`
-
-#### `streak pipelines create-field`
-
-Create pipeline field
-
-`POST /v2/pipelines/{pipelineKey}/fields`
-
-| Flag | Type | Required | Description |
-|------|------|----------|-------------|
-| `--pipeline-key` | `string` | Yes |  |
-| `--json` | `JSON|-` | No | Request body as JSON (or `-` to read from stdin) |
-| `--default-value` | `string` | No | Initial default value. Currently only used for formula fields. |
-| `--name` | `string` | Yes | Field name. |
-| `--type` | `TEXT_INPUT | DROPDOWN | CHECKBOX | DATE | PERSON | FORMULA | TAG | TEAM_CONTACT | TEAM_ORGANIZATION` | Yes | Field data type. |
 
 #### `streak pipelines create-pipeline`
 
@@ -965,17 +826,6 @@ Create pipeline
 | `--team-key` | `string` | Yes | Key for the team that will own the pipeline. |
 | `--template-type` | `string` | No | Template identifier associated with the pipeline. |
 
-#### `streak pipelines delete-field`
-
-Deletes a custom field and clears the value from all the pipeline's boxes.
-
-`DELETE /v1/pipelines/{pipelineKey}/fields/{fieldKey}`
-
-| Flag | Type | Required | Description |
-|------|------|----------|-------------|
-| `--field-key` | `string` | Yes |  |
-| `--pipeline-key` | `string` | Yes |  |
-
 #### `streak pipelines delete-pipeline`
 
 Delete pipeline
@@ -986,32 +836,11 @@ Delete pipeline
 |------|------|----------|-------------|
 | `--pipeline-key` | `string` | Yes |  |
 
-#### `streak pipelines get-field`
-
-Get pipeline field
-
-`GET /v1/pipelines/{pipelineKey}/fields/{fieldKey}`
-
-| Flag | Type | Required | Description |
-|------|------|----------|-------------|
-| `--field-key` | `string` | Yes |  |
-| `--pipeline-key` | `string` | Yes |  |
-
 #### `streak pipelines get-pipeline`
 
 Get pipeline
 
 `GET /v2/pipelines/{pipelineKey}`
-
-| Flag | Type | Required | Description |
-|------|------|----------|-------------|
-| `--pipeline-key` | `string` | Yes |  |
-
-#### `streak pipelines list-fields`
-
-List pipeline fields
-
-`GET /v1/pipelines/{pipelineKey}/fields`
 
 | Flag | Type | Required | Description |
 |------|------|----------|-------------|
@@ -1028,28 +857,6 @@ List pipelines
 | `--sort-by` | `string` | No |  |
 | `--limit` | `integer (int32)` | No | Number of items to return. |
 | `--page` | `integer (int32)` | No | Zero-based page number |
-
-#### `streak pipelines update-field`
-
-Updates a field's name, default value, options, or AI settings.
-
-`POST /v1/pipelines/{pipelineKey}/fields/{fieldKey}`
-
-| Flag | Type | Required | Description |
-|------|------|----------|-------------|
-| `--field-key` | `string` | Yes |  |
-| `--pipeline-key` | `string` | Yes |  |
-| `--add-only` | `boolean` | No | Append dropdown or tag options while retaining existing options. Defaults to false. |
-| `--json` | `JSON|-` | No | Request body as JSON (or `-` to read from stdin) |
-| `--ai-settings` | `object` | No | AI settings to update. |
-| `--ai-settings.prompt` | `string` | No | AI prompt. An empty string clears it. |
-| `--ai-settings.source` | `string` | No | Content used for AI autofill. |
-| `--default-value` | `string` | No | New default value or formula. |
-| `--dropdown-settings` | `object` | No | Dropdown options to apply. |
-| `--dropdown-settings.items` | `object[]` | No | Options to keep or add. An empty list removes all options unless addOnly is true. |
-| `--name` | `string` | No | New field name. |
-| `--tag-settings` | `object` | No | Tag options to apply. |
-| `--tag-settings.tags` | `object[]` | No | Tags to keep or add. An empty list removes all tags unless addOnly is true. |
 
 #### `streak pipelines update-pipeline`
 
@@ -1071,6 +878,145 @@ Updates the supplied Pipeline fields. Omitted fields remain unchanged.
 | `--stage-color-theme` | `string` | No | New stage color theme. Omit to keep the current theme. |
 | `--stage-order` | `string[]` | No | Complete stage order. Omit to keep the current order; an empty list is invalid. |
 | `--team-key` | `string` | No | New team key. Omit to keep the current team. |
+
+---
+
+### `streak pipelines fields`
+
+#### `streak pipelines fields create`
+
+Create pipeline field
+
+`POST /v2/pipelines/{pipelineKey}/fields`
+
+| Flag | Type | Required | Description |
+|------|------|----------|-------------|
+| `--pipeline-key` | `string` | Yes |  |
+| `--json` | `JSON|-` | No | Request body as JSON (or `-` to read from stdin) |
+| `--default-value` | `string` | No | Initial default value. Currently only used for formula fields. |
+| `--name` | `string` | Yes | Field name. |
+| `--type` | `TEXT_INPUT | DROPDOWN | CHECKBOX | DATE | PERSON | FORMULA | TAG | TEAM_CONTACT | TEAM_ORGANIZATION` | Yes | Field data type. |
+
+#### `streak pipelines fields delete`
+
+Deletes a custom field and clears the value from all the pipeline's boxes.
+
+`DELETE /v1/pipelines/{pipelineKey}/fields/{fieldKey}`
+
+| Flag | Type | Required | Description |
+|------|------|----------|-------------|
+| `--field-key` | `string` | Yes |  |
+| `--pipeline-key` | `string` | Yes |  |
+
+#### `streak pipelines fields get`
+
+Get pipeline field
+
+`GET /v1/pipelines/{pipelineKey}/fields/{fieldKey}`
+
+| Flag | Type | Required | Description |
+|------|------|----------|-------------|
+| `--field-key` | `string` | Yes |  |
+| `--pipeline-key` | `string` | Yes |  |
+
+#### `streak pipelines fields list`
+
+List pipeline fields
+
+`GET /v1/pipelines/{pipelineKey}/fields`
+
+| Flag | Type | Required | Description |
+|------|------|----------|-------------|
+| `--pipeline-key` | `string` | Yes |  |
+
+#### `streak pipelines fields update`
+
+Updates a field's name, default value, options, or AI settings.
+
+`POST /v1/pipelines/{pipelineKey}/fields/{fieldKey}`
+
+| Flag | Type | Required | Description |
+|------|------|----------|-------------|
+| `--field-key` | `string` | Yes |  |
+| `--pipeline-key` | `string` | Yes |  |
+| `--add-only` | `boolean` | No | Append dropdown or tag options while retaining existing options. Defaults to false. |
+| `--json` | `JSON|-` | No | Request body as JSON (or `-` to read from stdin) |
+| `--ai-settings` | `object` | No | AI settings to update. |
+| `--ai-settings.prompt` | `string` | No | AI prompt. An empty string clears it. |
+| `--ai-settings.source` | `string` | No | Content used for AI autofill. |
+| `--default-value` | `string` | No | New default value or formula. |
+| `--dropdown-settings` | `object` | No | Dropdown options to apply. |
+| `--dropdown-settings.items` | `object[]` | No | Options to keep or add. An empty list removes all options unless addOnly is true. |
+| `--name` | `string` | No | New field name. |
+| `--tag-settings` | `object` | No | Tag options to apply. |
+| `--tag-settings.tags` | `object[]` | No | Tags to keep or add. An empty list removes all tags unless addOnly is true. |
+
+---
+
+### `streak pipelines stages`
+
+#### `streak pipelines stages create`
+
+Creates a stage at the end of the pipeline's stage order.
+
+`POST /v2/pipelines/{pipelineKey}/stages`
+
+| Flag | Type | Required | Description |
+|------|------|----------|-------------|
+| `--pipeline-key` | `string` | Yes |  |
+| `--json` | `JSON|-` | No | Request body as JSON (or `-` to read from stdin) |
+| `--color` | `object` | No | Custom stage colors. Omit or set to null to use the pipeline theme. |
+| `--color.background-color` | `string` | No | Background color as a CSS color string. |
+| `--color.foreground-color` | `string` | No | Foreground color as a CSS color string. |
+| `--name` | `string` | Yes | Nonempty name of the new stage. |
+
+#### `streak pipelines stages delete`
+
+Deletes an empty stage. The final stage in a pipeline cannot be deleted.
+
+`DELETE /v2/pipelines/{pipelineKey}/stages/{stageKey}`
+
+| Flag | Type | Required | Description |
+|------|------|----------|-------------|
+| `--pipeline-key` | `string` | Yes |  |
+| `--stage-key` | `string` | Yes |  |
+
+#### `streak pipelines stages get`
+
+Get stage
+
+`GET /v2/pipelines/{pipelineKey}/stages/{stageKey}`
+
+| Flag | Type | Required | Description |
+|------|------|----------|-------------|
+| `--pipeline-key` | `string` | Yes |  |
+| `--stage-key` | `string` | Yes |  |
+
+#### `streak pipelines stages list`
+
+List stages
+
+`GET /v2/pipelines/{pipelineKey}/stages`
+
+| Flag | Type | Required | Description |
+|------|------|----------|-------------|
+| `--pipeline-key` | `string` | Yes |  |
+
+#### `streak pipelines stages update`
+
+Update stage
+
+`POST /v2/pipelines/{pipelineKey}/stages/{stageKey}`
+
+| Flag | Type | Required | Description |
+|------|------|----------|-------------|
+| `--pipeline-key` | `string` | Yes |  |
+| `--stage-key` | `string` | Yes |  |
+| `--json` | `JSON|-` | No | Request body as JSON (or `-` to read from stdin) |
+| `--color` | `object` | No | Custom stage colors. Set both foregroundColor and backgroundColor to empty strings to reset to the pipeline theme. |
+| `--color.background-color` | `string` | No | Background color as a CSS color string. |
+| `--color.foreground-color` | `string` | No | Foreground color as a CSS color string. |
+| `--name` | `string` | No | Nonempty new stage name. |
 
 ---
 

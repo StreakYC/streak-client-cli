@@ -67,15 +67,16 @@ with the following sub-clients:
 |-------|------|-------------|
 | `client.api_keys` | `streak_sdk::api::ApiKeysClient` | api_keys operations |
 | `client.boxes` | `streak_sdk::api::BoxesClient` | boxes operations |
-| `client.pipelines` | `streak_sdk::api::PipelinesClient` | pipelines operations |
 | `client.users` | `streak_sdk::api::UsersClient` | users operations |
 | `client.comments` | `streak_sdk::api::CommentsClient` | comments operations |
 | `client.meetings` | `streak_sdk::api::MeetingsClient` | meetings operations |
 | `client.tasks` | `streak_sdk::api::TasksClient` | tasks operations |
 | `client.contacts` | `streak_sdk::api::ContactsClient` | contacts operations |
 | `client.organizations` | `streak_sdk::api::OrganizationsClient` | organizations operations |
+| `client.pipelines` | `streak_sdk::api::PipelinesClient` | pipelines operations |
+| `client.fields` | `streak_sdk::api::FieldsClient` | fields operations |
+| `client.stages` | `streak_sdk::api::StagesClient` | stages operations |
 | `client.snippets` | `streak_sdk::api::SnippetsClient` | snippets operations |
-| `client.pipeline_stages` | `streak_sdk::api::PipelineStagesClient` | pipeline_stages operations |
 | `client.webhooks` | `streak_sdk::api::WebhooksClient` | webhooks operations |
 | `client.teams` | `streak_sdk::api::TeamsClient` | teams operations |
 

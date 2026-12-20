@@ -40,7 +40,7 @@ impl Default for ClientConfig {
             custom_headers: HashMap::from([
                 ("X-Fern-Language".to_string(), "Rust".to_string()),
                 ("X-Fern-SDK-Name".to_string(), "streak_sdk".to_string()),
-                ("X-Fern-SDK-Version".to_string(), "0.8.6".to_string()),
+                ("X-Fern-SDK-Version".to_string(), "0.9.0".to_string()),
             ]),
             user_agent: "Api Rust SDK".to_string(),
             reqwest_client: None,

@@ -3,11 +3,11 @@ use crate::{ApiError, ClientConfig, HttpClient, RequestOptions};
 use reqwest::Method;
 use std::collections::HashMap;
 
-pub struct PipelineStagesClient {
+pub struct StagesClient {
     pub http_client: HttpClient,
 }
 
-impl PipelineStagesClient {
+impl StagesClient {
     pub fn new(config: ClientConfig) -> Result<Self, ApiError> {
         Ok(Self {
             http_client: HttpClient::new(config.clone())?,
@@ -37,12 +37,13 @@ impl PipelineStagesClient {
     ///     };
     ///     let client = StreakClient::new(config).expect("Failed to build client");
     ///     client
-    ///         .pipeline_stages
-    ///         .list_stages(&"pipelineKey".to_string(), None)
+    ///         .pipelines
+    ///         .stages
+    ///         .list(&"pipelineKey".to_string(), None)
     ///         .await;
     /// }
     /// ```
-    pub async fn list_stages(
+    pub async fn list(
         &self,
         pipeline_key: &str,
         options: Option<RequestOptions>,
@@ -81,8 +82,9 @@ impl PipelineStagesClient {
     ///     };
     ///     let client = StreakClient::new(config).expect("Failed to build client");
     ///     client
-    ///         .pipeline_stages
-    ///         .create_stage(
+    ///         .pipelines
+    ///         .stages
+    ///         .create(
     ///             &"pipelineKey".to_string(),
     ///             &PipelineStageCreate {
     ///                 name: "name".to_string(),
@@ -93,7 +95,7 @@ impl PipelineStagesClient {
     ///         .await;
     /// }
     /// ```
-    pub async fn create_stage(
+    pub async fn create(
         &self,
         pipeline_key: &str,
         request: &PipelineStageCreate,
@@ -133,12 +135,13 @@ impl PipelineStagesClient {
     ///     };
     ///     let client = StreakClient::new(config).expect("Failed to build client");
     ///     client
-    ///         .pipeline_stages
-    ///         .get_stage(&"pipelineKey".to_string(), &"stageKey".to_string(), None)
+    ///         .pipelines
+    ///         .stages
+    ///         .get(&"pipelineKey".to_string(), &"stageKey".to_string(), None)
     ///         .await;
     /// }
     /// ```
-    pub async fn get_stage(
+    pub async fn get(
         &self,
         pipeline_key: &str,
         stage_key: &str,
@@ -178,8 +181,9 @@ impl PipelineStagesClient {
     ///     };
     ///     let client = StreakClient::new(config).expect("Failed to build client");
     ///     client
-    ///         .pipeline_stages
-    ///         .update_stage(
+    ///         .pipelines
+    ///         .stages
+    ///         .update(
     ///             &"pipelineKey".to_string(),
     ///             &"stageKey".to_string(),
     ///             &PipelineStageUpdate {
@@ -190,7 +194,7 @@ impl PipelineStagesClient {
     ///         .await;
     /// }
     /// ```
-    pub async fn update_stage(
+    pub async fn update(
         &self,
         pipeline_key: &str,
         stage_key: &str,
@@ -231,12 +235,13 @@ impl PipelineStagesClient {
     ///     };
     ///     let client = StreakClient::new(config).expect("Failed to build client");
     ///     client
-    ///         .pipeline_stages
-    ///         .delete_stage(&"pipelineKey".to_string(), &"stageKey".to_string(), None)
+    ///         .pipelines
+    ///         .stages
+    ///         .delete(&"pipelineKey".to_string(), &"stageKey".to_string(), None)
     ///         .await;
     /// }
     /// ```
-    pub async fn delete_stage(
+    pub async fn delete(
         &self,
         pipeline_key: &str,
         stage_key: &str,

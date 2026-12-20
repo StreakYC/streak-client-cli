@@ -1,6 +1,6 @@
 [package]
 name = "streak"
-version = "0.8.6"
+version = "0.9.0"
 edition = "2021"
 description = "CLI generator — dynamic command surface from OpenAPI and GraphQL schemas"
 license = "Apache-2.0"

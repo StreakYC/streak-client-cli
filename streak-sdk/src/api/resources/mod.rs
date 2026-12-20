@@ -4,15 +4,14 @@
 //!
 //! - **API Keys**
 //! - **Boxes**
-//! - **Pipelines**
 //! - **Users**
 //! - **Comments**
 //! - **Meetings**
 //! - **Tasks**
 //! - **Contacts**
 //! - **Organizations**
+//! - **Pipelines**
 //! - **Snippets**
-//! - **Pipeline Stages**
 //! - **Webhooks**
 //! - **Teams**
 
@@ -26,7 +25,6 @@ pub mod comments;
 pub mod contacts;
 pub mod meetings;
 pub mod organizations;
-pub mod pipeline_stages;
 pub mod pipelines;
 pub mod snippets;
 pub mod tasks;
@@ -38,15 +36,14 @@ pub struct ApiClient {
     pub http_client: HttpClient,
     pub api_keys: ApiKeysClient,
     pub boxes: BoxesClient,
-    pub pipelines: PipelinesClient,
     pub users: UsersClient,
     pub comments: CommentsClient,
     pub meetings: MeetingsClient,
     pub tasks: TasksClient,
     pub contacts: ContactsClient,
     pub organizations: OrganizationsClient,
+    pub pipelines: PipelinesClient,
     pub snippets: SnippetsClient,
-    pub pipeline_stages: PipelineStagesClient,
     pub webhooks: WebhooksClient,
     pub teams: TeamsClient,
 }
@@ -58,15 +55,14 @@ impl ApiClient {
             http_client: HttpClient::new(config.clone())?,
             api_keys: ApiKeysClient::new(config.clone())?,
             boxes: BoxesClient::new(config.clone())?,
-            pipelines: PipelinesClient::new(config.clone())?,
             users: UsersClient::new(config.clone())?,
             comments: CommentsClient::new(config.clone())?,
             meetings: MeetingsClient::new(config.clone())?,
             tasks: TasksClient::new(config.clone())?,
             contacts: ContactsClient::new(config.clone())?,
             organizations: OrganizationsClient::new(config.clone())?,
+            pipelines: PipelinesClient::new(config.clone())?,
             snippets: SnippetsClient::new(config.clone())?,
-            pipeline_stages: PipelineStagesClient::new(config.clone())?,
             webhooks: WebhooksClient::new(config.clone())?,
             teams: TeamsClient::new(config.clone())?,
         })
@@ -140,7 +136,6 @@ pub use comments::CommentsClient;
 pub use contacts::ContactsClient;
 pub use meetings::MeetingsClient;
 pub use organizations::OrganizationsClient;
-pub use pipeline_stages::PipelineStagesClient;
 pub use pipelines::PipelinesClient;
 pub use snippets::SnippetsClient;
 pub use tasks::TasksClient;
