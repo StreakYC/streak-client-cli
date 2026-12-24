@@ -630,6 +630,12 @@ fn rename_schema_refs(schema: &mut JsonSchema, renames: &HashMap<String, String>
     let nested = schema
         .properties
         .values_mut()
+        .chain(
+            schema
+                .pattern_properties
+                .values_mut()
+                .filter_map(pattern_schema_mut),
+        )
         .chain(schema.items.as_deref_mut())
         .chain(schema.one_of.iter_mut())
         .chain(schema.any_of.iter_mut())
@@ -649,6 +655,11 @@ fn rename_property_refs(prop: &mut JsonSchemaProperty, renames: &HashMap<String,
     let nested = prop
         .properties
         .values_mut()
+        .chain(
+            prop.pattern_properties
+                .values_mut()
+                .filter_map(pattern_schema_mut),
+        )
         .chain(prop.items.as_deref_mut())
         .chain(prop.one_of.iter_mut())
         .chain(prop.any_of.iter_mut())
@@ -656,6 +667,15 @@ fn rename_property_refs(prop: &mut JsonSchemaProperty, renames: &HashMap<String,
         .chain(additional_schema);
     for child in nested {
         rename_property_refs(child, renames);
+    }
+}
+
+fn pattern_schema_mut(
+    pattern_schema: &mut crate::openapi::discovery::AdditionalProperties,
+) -> Option<&mut JsonSchemaProperty> {
+    match pattern_schema {
+        crate::openapi::discovery::AdditionalProperties::Schema(schema) => Some(schema),
+        crate::openapi::discovery::AdditionalProperties::Bool(_) => None,
     }
 }
 

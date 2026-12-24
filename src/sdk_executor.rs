@@ -791,6 +791,7 @@ mod tests {
             base_delay_ms: 10, // short for tests
             factor: 1.0,
             jitter: 0.0,
+            max_retry_after_ms: None,
         };
         let executor = CliExecutor::new(http, no_auth_provider(), vec![], None)
             .with_retries(retries);

@@ -343,12 +343,11 @@ pub(crate) fn run_token_paste_for(
         drop(err);
         read_token_from_stdin()?
     };
+    let account = crate::profiles::keyring_account(scheme_name);
+    save_login_credential(cli_name, &account, scheme_name, &stored)?;
+
     let stderr = std::io::stderr();
     let mut err = stderr.lock();
-    let account = crate::profiles::keyring_account(scheme_name);
-    active_store().set(cli_name, &account, &stored)?;
-    crate::profiles::note_stored_credential(cli_name, scheme_name, &stored);
-
     let _ = writeln!(
         err,
         "{}",
@@ -1033,8 +1032,7 @@ fn run_env_capture(
         None => env_credential(auth_bindings, scheme)
             .ok_or_else(|| from_env_error(cli_name, scheme, "a credential"))?,
     };
-    crate::auth::keyring_store::active_store().set(cli_name, &account, &stored)?;
-    crate::profiles::note_stored_credential(cli_name, scheme, &stored);
+    save_login_credential(cli_name, &account, scheme, &stored)?;
 
     let mut stderr = std::io::stderr();
     let scope = match crate::profiles::active_name() {
@@ -1053,6 +1051,18 @@ fn run_env_capture(
         &mut stderr,
         &shadowing_env_vars(cli_name, scheme, auth_bindings),
     );
+    Ok(())
+}
+
+fn save_login_credential(
+    cli_name: &str,
+    account: &str,
+    scheme: &str,
+    stored: &str,
+) -> Result<(), CliError> {
+    let _lock = lock_credential(cli_name, account)?;
+    active_store().set(cli_name, account, stored)?;
+    crate::profiles::note_stored_credential(cli_name, scheme, stored);
     Ok(())
 }
 

@@ -23,8 +23,9 @@ use crate::auth::{
 };
 use crate::error::CliError;
 use crate::openapi::discovery::{
-    BodyEncoding, MethodParameter, PaginationConfig as EndpointPagination, RestDescription,
-    RestMethod, RetriesConfig, StreamingConfig,
+    AdditionalProperties, BodyEncoding, JsonSchemaProperty, MethodParameter,
+    PaginationConfig as EndpointPagination, RestDescription, RestMethod, RetriesConfig,
+    StreamingConfig,
 };
 
 /// Encoding mode for an `@`-prefixed file reference. Selected by the URI-style
@@ -564,6 +565,12 @@ pub(crate) fn decide_retry(
             // Honor `Retry-After` when present, fall back to backoff.
             if let Some(raw) = outcome.retry_after {
                 if let Some(d) = parse_retry_after(raw, std::time::SystemTime::now()) {
+                    if config
+                        .max_retry_after_ms
+                        .is_some_and(|limit| d > std::time::Duration::from_millis(limit))
+                    {
+                        return None;
+                    }
                     return Some(d);
                 }
             }
@@ -4956,21 +4963,12 @@ fn validate_value(
     {
         if let Value::Object(obj) = value {
             if has_all_of {
-                let (merged_props, merged_required, merged_additional) =
-                    merge_top_level_all_of(schema, doc);
-                validate_properties(
-                    obj,
-                    &merged_props,
-                    &merged_required,
-                    merged_additional.as_ref(),
-                    doc,
-                    path,
-                    errors,
-                );
+                merge_top_level_all_of(schema, doc).validate(obj, doc, path, errors);
             } else {
                 validate_properties(
                     obj,
                     &schema.properties,
+                    &schema.pattern_properties,
                     &schema.required,
                     schema.additional_properties.as_ref(),
                     doc,
@@ -5001,11 +4999,12 @@ fn validate_value(
             validate_property(value, branch, doc, path, errors);
             return;
         }
-        if schema.additional_properties.is_some() {
+        if schema.additional_properties.is_some() || !schema.pattern_properties.is_empty() {
             if let Value::Object(obj) = value {
                 validate_properties(
                     obj,
                     &schema.properties,
+                    &schema.pattern_properties,
                     &schema.required,
                     schema.additional_properties.as_ref(),
                     doc,
@@ -5069,18 +5068,10 @@ fn validate_value(
     }
 }
 
-/// Mirror of `parser::merge_all_of_properties` for the validator's IR
-/// layer (`JsonSchema` + `JsonSchemaProperty` instead of
-/// `OpenApiSchemaObject`). Walks `allOf` branches, resolving `$ref`s
-/// through `doc.schemas`, and returns the merged property map + sorted
-/// union of `required:` arrays. The schema's own properties are the
-/// final overlay (last-branch-wins per ADR-0004). The returned `Vec` is
-/// sorted so 'Missing required property X' diagnostics surface in
 fn merge_additional_properties(
-    acc: &mut Option<crate::openapi::discovery::AdditionalProperties>,
-    next: Option<&crate::openapi::discovery::AdditionalProperties>,
+    acc: &mut Option<AdditionalProperties>,
+    next: Option<&AdditionalProperties>,
 ) {
-    use crate::openapi::discovery::AdditionalProperties;
     match next {
         Some(AdditionalProperties::Bool(false)) => {
             *acc = Some(AdditionalProperties::Bool(false));
@@ -5099,31 +5090,54 @@ fn merge_additional_properties(
     }
 }
 
-/// stable order across runs.
-fn merge_top_level_all_of(
-    schema: &crate::openapi::discovery::JsonSchema,
-    doc: &RestDescription,
-) -> (
-    HashMap<String, crate::openapi::discovery::JsonSchemaProperty>,
-    Vec<String>,
-    Option<crate::openapi::discovery::AdditionalProperties>,
-) {
-    let mut props: HashMap<String, crate::openapi::discovery::JsonSchemaProperty> = HashMap::new();
-    let mut required: std::collections::HashSet<String> = std::collections::HashSet::new();
-    let mut additional = None;
+#[derive(Default)]
+struct MergedObjectRules<'a> {
+    properties: HashMap<String, JsonSchemaProperty>,
+    patterns: Vec<(&'a String, &'a AdditionalProperties)>,
+    required: std::collections::BTreeSet<String>,
+    additional: Option<AdditionalProperties>,
+}
+
+impl MergedObjectRules<'_> {
+    fn validate(
+        self,
+        obj: &Map<String, Value>,
+        doc: &RestDescription,
+        path: &str,
+        errors: &mut Vec<String>,
+    ) {
+        validate_properties(
+            obj,
+            &self.properties,
+            self.patterns,
+            &self.required,
+            self.additional.as_ref(),
+            doc,
+            path,
+            errors,
+        );
+    }
+}
+
+/// Mirror of `parser::merge_all_of_properties` for the validator's IR
+/// layer (`JsonSchema` + `JsonSchemaProperty` instead of
+/// `OpenApiSchemaObject`). Walks `allOf` branches, resolving `$ref`s
+/// through `doc.schemas`, and returns the merged property map + sorted
+/// union of `required:` arrays. The schema's own properties are the
+/// final overlay (last-branch-wins per ADR-0004).
+fn merge_top_level_all_of<'a>(
+    schema: &'a crate::openapi::discovery::JsonSchema,
+    doc: &'a RestDescription,
+) -> MergedObjectRules<'a> {
+    let mut rules = MergedObjectRules::default();
     for branch in &schema.all_of {
-        walk_all_of_for_validate(branch, doc, &mut props, &mut required, &mut additional, 0);
+        walk_all_of_for_validate(branch, doc, &mut rules, 0);
     }
-    for (k, v) in &schema.properties {
-        props.insert(k.clone(), v.clone());
-    }
-    for r in &schema.required {
-        required.insert(r.clone());
-    }
-    merge_additional_properties(&mut additional, schema.additional_properties.as_ref());
-    let mut required_vec: Vec<String> = required.into_iter().collect();
-    required_vec.sort();
-    (props, required_vec, additional)
+    rules.properties.extend(schema.properties.clone());
+    rules.patterns.extend(&schema.pattern_properties);
+    rules.required.extend(schema.required.iter().cloned());
+    merge_additional_properties(&mut rules.additional, schema.additional_properties.as_ref());
+    rules
 }
 
 /// Same merge, but for a nested `JsonSchemaProperty` that has
@@ -5135,39 +5149,28 @@ fn merge_top_level_all_of(
 /// (the IR doesn't carry it at this layer — ADR-0004 known gap). Only
 /// `$ref`-resolved branches, which `walk_all_of_for_validate` looks up
 /// as `JsonSchema`s, surface their `required:` arrays here.
-fn merge_property_all_of(
-    prop: &crate::openapi::discovery::JsonSchemaProperty,
-    doc: &RestDescription,
-) -> (
-    HashMap<String, crate::openapi::discovery::JsonSchemaProperty>,
-    Vec<String>,
-    Option<crate::openapi::discovery::AdditionalProperties>,
-) {
-    let mut props: HashMap<String, crate::openapi::discovery::JsonSchemaProperty> = HashMap::new();
-    let mut required: std::collections::HashSet<String> = std::collections::HashSet::new();
-    let mut additional = None;
+fn merge_property_all_of<'a>(
+    prop: &'a JsonSchemaProperty,
+    doc: &'a RestDescription,
+) -> MergedObjectRules<'a> {
+    let mut rules = MergedObjectRules::default();
     for branch in &prop.all_of {
-        walk_all_of_for_validate(branch, doc, &mut props, &mut required, &mut additional, 0);
+        walk_all_of_for_validate(branch, doc, &mut rules, 0);
     }
-    for (k, v) in &prop.properties {
-        props.insert(k.clone(), v.clone());
-    }
-    merge_additional_properties(&mut additional, prop.additional_properties.as_ref());
-    let mut required_vec: Vec<String> = required.into_iter().collect();
-    required_vec.sort();
-    (props, required_vec, additional)
+    rules.properties.extend(prop.properties.clone());
+    rules.patterns.extend(&prop.pattern_properties);
+    merge_additional_properties(&mut rules.additional, prop.additional_properties.as_ref());
+    rules
 }
 
 /// Recursion helper for both `merge_top_level_all_of` and
 /// `merge_property_all_of`. `branch` is a `JsonSchemaProperty`; when its
 /// `$ref` is set, the helper resolves through `doc.schemas` (which holds
 /// `JsonSchema`s — the only IR layer that carries `required`).
-fn walk_all_of_for_validate(
-    branch: &crate::openapi::discovery::JsonSchemaProperty,
-    doc: &RestDescription,
-    props: &mut HashMap<String, crate::openapi::discovery::JsonSchemaProperty>,
-    required: &mut std::collections::HashSet<String>,
-    additional: &mut Option<crate::openapi::discovery::AdditionalProperties>,
+fn walk_all_of_for_validate<'a>(
+    branch: &'a JsonSchemaProperty,
+    doc: &'a RestDescription,
+    rules: &mut MergedObjectRules<'a>,
     depth: u8,
 ) {
     // Match `parser::MAX_ALL_OF_DEPTH` — see ADR-0004 § Depth budget for
@@ -5186,27 +5189,26 @@ fn walk_all_of_for_validate(
     if let Some(ref_name) = &branch.schema_ref {
         if let Some(referenced) = doc.schemas.get(ref_name) {
             for inner in &referenced.all_of {
-                walk_all_of_for_validate(inner, doc, props, required, additional, depth + 1);
+                walk_all_of_for_validate(inner, doc, rules, depth + 1);
             }
-            for (k, v) in &referenced.properties {
-                props.insert(k.clone(), v.clone());
-            }
-            for r in &referenced.required {
-                required.insert(r.clone());
-            }
-            merge_additional_properties(additional, referenced.additional_properties.as_ref());
+            rules.properties.extend(referenced.properties.clone());
+            rules.patterns.extend(&referenced.pattern_properties);
+            rules.required.extend(referenced.required.iter().cloned());
+            merge_additional_properties(
+                &mut rules.additional,
+                referenced.additional_properties.as_ref(),
+            );
         } else {
             tracing::warn!("allOf branch references unresolvable schema: {ref_name}");
         }
         return;
     }
     for inner in &branch.all_of {
-        walk_all_of_for_validate(inner, doc, props, required, additional, depth + 1);
+        walk_all_of_for_validate(inner, doc, rules, depth + 1);
     }
-    for (k, v) in &branch.properties {
-        props.insert(k.clone(), v.clone());
-    }
-    merge_additional_properties(additional, branch.additional_properties.as_ref());
+    rules.properties.extend(branch.properties.clone());
+    rules.patterns.extend(&branch.pattern_properties);
+    merge_additional_properties(&mut rules.additional, branch.additional_properties.as_ref());
     // Inline `JsonSchemaProperty` branches have no `required` (the IR
     // doesn't carry it at this layer). Branch-level required from inline
     // composition is a known gap; see ADR-0004 § Consequences.
@@ -5315,11 +5317,13 @@ fn sole_non_null_branch(
     Some(first)
 }
 
-fn validate_properties(
+#[allow(clippy::too_many_arguments)]
+fn validate_properties<'a, 'b>(
     obj: &Map<String, Value>,
-    properties: &HashMap<String, crate::openapi::discovery::JsonSchemaProperty>,
-    required_keys: &[String],
-    additional_properties: Option<&crate::openapi::discovery::AdditionalProperties>,
+    properties: &HashMap<String, JsonSchemaProperty>,
+    pattern_properties: impl IntoIterator<Item = (&'a String, &'a AdditionalProperties)>,
+    required_keys: impl IntoIterator<Item = &'b String>,
+    additional_properties: Option<&AdditionalProperties>,
     doc: &RestDescription,
     path: &str,
     errors: &mut Vec<String>,
@@ -5331,7 +5335,14 @@ fn validate_properties(
         }
     }
 
-    let valid_keys: std::collections::HashSet<&String> = properties.keys().collect();
+    let mut patterns = Vec::new();
+    let mut has_unchecked_pattern = false;
+    for (pattern, schema) in pattern_properties {
+        match ecma_pattern_to_rust(pattern).and_then(|pattern| regex::Regex::new(&pattern).ok()) {
+            Some(regex) => patterns.push((regex, schema)),
+            None => has_unchecked_pattern = true,
+        }
+    }
 
     for (key, val) in obj {
         let current_path = if path == "$" {
@@ -5340,22 +5351,44 @@ fn validate_properties(
             format!("{path}.{key}")
         };
 
+        let mut matched = false;
         if let Some(prop_schema) = properties.get(key) {
             validate_property(val, prop_schema, doc, &current_path, errors);
+            matched = true;
+        }
+        for (pattern, schema) in &patterns {
+            if pattern.is_match(key) {
+                matched = true;
+                match schema {
+                    AdditionalProperties::Schema(schema) => {
+                        validate_property(val, schema, doc, &current_path, errors);
+                    }
+                    AdditionalProperties::Bool(false) => {
+                        errors.push(format!(
+                            "{current_path}: Property is forbidden by patternProperties"
+                        ));
+                    }
+                    AdditionalProperties::Bool(true) => {}
+                }
+            }
+        }
+        // An unchecked ECMA-262 pattern might match this key, so we
+        // cannot conclude that additionalProperties applies to it.
+        if matched || has_unchecked_pattern {
             continue;
         }
 
         match additional_properties {
-            Some(crate::openapi::discovery::AdditionalProperties::Bool(false)) => {
+            Some(AdditionalProperties::Bool(false)) => {
                 errors.push(format!(
                     "{current_path}: Unknown property. Valid properties: {:?}",
-                    valid_keys.iter().map(|k| k.as_str()).collect::<Vec<_>>()
+                    properties.keys().map(String::as_str).collect::<Vec<_>>()
                 ));
             }
-            Some(crate::openapi::discovery::AdditionalProperties::Schema(ap_schema)) => {
+            Some(AdditionalProperties::Schema(ap_schema)) => {
                 validate_property(val, ap_schema, doc, &current_path, errors);
             }
-            None | Some(crate::openapi::discovery::AdditionalProperties::Bool(true)) => {}
+            None | Some(AdditionalProperties::Bool(true)) => {}
         }
     }
 }
@@ -5478,25 +5511,17 @@ fn validate_property(
         || ((prop_schema.prop_type.as_deref() == Some("object")
             || prop_schema.prop_type.is_none())
             && (!prop_schema.properties.is_empty()
+                || !prop_schema.pattern_properties.is_empty()
                 || prop_schema.additional_properties.is_some()))
     {
         if let Value::Object(obj) = value {
             if has_all_of {
-                let (merged_props, merged_required, merged_additional) =
-                    merge_property_all_of(prop_schema, doc);
-                validate_properties(
-                    obj,
-                    &merged_props,
-                    &merged_required,
-                    merged_additional.as_ref(),
-                    doc,
-                    path,
-                    errors,
-                );
+                merge_property_all_of(prop_schema, doc).validate(obj, doc, path, errors);
             } else {
                 validate_properties(
                     obj,
                     &prop_schema.properties,
+                    &prop_schema.pattern_properties,
                     &[],
                     prop_schema.additional_properties.as_ref(),
                     doc,
@@ -6337,6 +6362,7 @@ mod tests {
             base_delay_ms: 100,
             factor: 2.0,
             jitter: 0.0,
+            max_retry_after_ms: None,
         };
         // attempt=0 \u2192 100ms; attempt=1 \u2192 200; attempt=2 \u2192 400; ...
         assert_eq!(
@@ -6365,6 +6391,7 @@ mod tests {
             base_delay_ms: 100,
             factor: 2.0,
             jitter: 0.5,
+            max_retry_after_ms: None,
         };
         // rand=0.5 \u2192 offset is zero \u2192 raw delay.
         assert_eq!(
@@ -6406,6 +6433,7 @@ mod tests {
             base_delay_ms: 1000,
             factor: 1.0,
             jitter: 1.0,
+            max_retry_after_ms: None,
         };
         let mut samples = std::collections::HashSet::new();
         for _ in 0..64 {
@@ -6453,6 +6481,7 @@ mod tests {
             base_delay_ms: 1,
             factor: 1.0,
             jitter: 0.0,
+            max_retry_after_ms: None,
         };
         let outcome = RetryOutcome {
             status: Some(503),
@@ -6565,6 +6594,92 @@ mod tests {
         let d = decide_retry(0, &outcome, &cfg, "GET", false, false)
             .expect("should retry");
         assert_eq!(d, std::time::Duration::from_secs(7));
+    }
+
+    #[test]
+    fn test_decide_retry_enforces_retry_after_limit() {
+        let cfg = RetriesConfig {
+            max_retry_after_ms: Some(2000),
+            ..enabled_cfg()
+        };
+        for (header, delay) in [("1", Some(1)), ("2", Some(2)), ("3", None)] {
+            let outcome = RetryOutcome {
+                status: Some(429),
+                retry_after: Some(header),
+            };
+            assert_eq!(
+                decide_retry(0, &outcome, &cfg, "GET", false, false),
+                delay.map(std::time::Duration::from_secs),
+            );
+        }
+    }
+
+    #[tokio::test]
+    #[serial_test::serial]
+    async fn test_retry_after_over_limit_returns_original_429_without_waiting() {
+        use wiremock::matchers::method as wm_method;
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let server = MockServer::start().await;
+        Mock::given(wm_method("GET"))
+            .respond_with(
+                ResponseTemplate::new(429)
+                    .insert_header("Retry-After", "300")
+                    .set_body_json(json!({"message": "original rate limit error"})),
+            )
+            .mount(&server)
+            .await;
+
+        let doc = RestDescription {
+            root_url: format!("{}/", server.uri()),
+            ..Default::default()
+        };
+        let method = RestMethod {
+            http_method: "GET".into(),
+            path: "things".into(),
+            retries: Some(RetriesConfig {
+                max_retry_after_ms: Some(30_000),
+                ..enabled_cfg()
+            }),
+            ..Default::default()
+        };
+        let result = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            execute_method(
+                &doc,
+                &method,
+                None,
+                None,
+                &crate::auth::no_auth_provider(),
+                None,
+                None,
+                None,
+                None,
+                false,
+                &PaginationConfig::default(),
+                &crate::formatter::OutputPipeline::default(),
+                true,
+                None,
+                &crate::http::HttpConfig::new("test").unwrap(),
+                false,
+                false,
+                false,
+                false,
+                &[],
+                &[],
+            ),
+        )
+        .await
+        .expect("over-limit Retry-After must not wait");
+        match result {
+            Err(CliError::Api {
+                code: 429, message, ..
+            }) => {
+                assert_eq!(message, "original rate limit error");
+            }
+            other => panic!("expected original 429, got {other:?}"),
+        }
+        assert_eq!(server.received_requests().await.unwrap().len(), 1);
     }
 
     #[test]
@@ -8950,6 +9065,180 @@ mod tests {
         let err =
             validate_body_against_schema(&bad_nested, "WithNestedTypedExtra", &doc).unwrap_err();
         assert!(err.to_string().contains("Expected type 'string'"));
+    }
+
+    #[test]
+    fn test_validate_body_openapi_parsed_pattern_properties() {
+        let yaml = r#"
+openapi: 3.1.0
+info:
+  title: Gardens
+  version: 1.0.0
+paths: {}
+components:
+  schemas:
+    Garden:
+      type: object
+      properties:
+        beds:
+          type: array
+          items:
+            $ref: '#/components/schemas/Bed'
+    Bed:
+      type: object
+      properties:
+        name:
+          type: string
+        plant_1:
+          type: integer
+          minimum: 2
+        labels:
+          patternProperties:
+            '^tag_': {type: string}
+      patternProperties:
+        '^plant_': {type: integer}
+        '_1$': {maximum: 5}
+        '^weed_': false
+        '^note_': true
+      additionalProperties: false
+"#;
+        let doc = crate::openapi::parser::load_openapi_spec(yaml, "test").unwrap();
+        let validate_bed =
+            |bed| validate_body_against_schema(&json!({ "beds": [bed] }), "Garden", &doc);
+
+        validate_bed(json!({
+            "name": "herbs",
+            "plant_1": 3,
+            "plant_2": 1,
+            "note_basil": "annual",
+            "labels": { "tag_basil": "sunny" }
+        }))
+        .unwrap();
+
+        for (bed, diagnostic) in [
+            (json!({"unlisted": 1}), "beds[0].unlisted: Unknown property"),
+            (
+                json!({"plant_2": "two"}),
+                "beds[0].plant_2: Expected type 'integer'",
+            ),
+            (
+                json!({"plant_1": 1}),
+                "beds[0].plant_1: 1 is less than the minimum",
+            ),
+            (
+                json!({"plant_1": 6}),
+                "beds[0].plant_1: 6 is greater than the maximum",
+            ),
+            (
+                json!({"labels": {"tag_basil": 1}}),
+                "beds[0].labels.tag_basil: Expected type 'string'",
+            ),
+            (
+                json!({"weed_grass": 1}),
+                "beds[0].weed_grass: Property is forbidden",
+            ),
+        ] {
+            let error = validate_bed(bed).unwrap_err().to_string();
+            assert!(error.contains(diagnostic), "{error}");
+        }
+    }
+
+    #[test]
+    fn test_validate_body_openapi_parsed_all_of_pattern_properties() {
+        let yaml = r#"
+openapi: 3.1.0
+info:
+  title: Gardens
+  version: 1.0.0
+paths: {}
+components:
+  schemas:
+    SeedCounts:
+      patternProperties:
+        '^seed_': {type: integer}
+    Garden:
+      allOf:
+        - $ref: '#/components/schemas/SeedCounts'
+        - patternProperties:
+            '^seed_': {maximum: 5}
+"#;
+        let doc = crate::openapi::parser::load_openapi_spec(yaml, "test").unwrap();
+        let validate = |body| validate_body_against_schema(&body, "Garden", &doc);
+
+        validate(json!({"seed_basil": 2, "label": "herbs"})).unwrap();
+        assert!(validate(json!({"seed_basil": "two"})).is_err());
+        assert!(validate(json!({"seed_basil": 6})).is_err());
+    }
+
+    #[test]
+    fn test_validate_scalar_all_of_with_pattern_properties() {
+        let yaml = r#"
+openapi: 3.1.0
+info: {title: Gardens, version: 1.0.0}
+paths: {}
+components:
+  schemas:
+    PlantPatterns:
+      patternProperties:
+        '^plant_': {type: integer}
+    SiblingPatterns:
+      allOf:
+        - {type: string}
+      patternProperties:
+        '^plant_': {type: integer}
+    BranchPatterns:
+      allOf:
+        - {type: string}
+        - patternProperties:
+            '^plant_': {type: integer}
+    ReferencedPatterns:
+      allOf:
+        - {type: string}
+        - $ref: '#/components/schemas/PlantPatterns'
+    Garden:
+      type: object
+      properties:
+        name:
+          allOf:
+            - {type: string}
+          patternProperties:
+            '^plant_': {type: integer}
+"#;
+        let doc = crate::openapi::parser::load_openapi_spec(yaml, "test").unwrap();
+        for schema in ["SiblingPatterns", "BranchPatterns", "ReferencedPatterns"] {
+            validate_body_against_schema(&json!("basil"), schema, &doc).unwrap();
+            assert!(validate_body_against_schema(&json!(1), schema, &doc).is_err());
+        }
+        validate_body_against_schema(&json!({"name": "basil"}), "Garden", &doc).unwrap();
+        assert!(validate_body_against_schema(&json!({"name": 1}), "Garden", &doc).is_err());
+    }
+
+    #[test]
+    fn test_validate_body_openapi_parsed_unsupported_pattern_properties() {
+        let yaml = r#"
+openapi: 3.1.0
+info: {title: Gardens, version: 1.0.0}
+paths: {}
+components:
+  schemas:
+    Garden:
+      type: object
+      properties:
+        name: {type: string}
+      patternProperties:
+        '^plant_(?=basil$)': {type: integer}
+        '^bed_': {type: integer}
+      additionalProperties: false
+"#;
+        let doc = crate::openapi::parser::load_openapi_spec(yaml, "test").unwrap();
+        let validate = |body| validate_body_against_schema(&body, "Garden", &doc);
+
+        validate(json!({"name": "herbs", "plant_basil": 1, "bed_1": 2})).unwrap();
+        let error = validate(json!({"name": 1, "bed_1": "two"}))
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("name: Expected type 'string'"), "{error}");
+        assert!(error.contains("bed_1: Expected type 'integer'"), "{error}");
     }
 
     #[test]

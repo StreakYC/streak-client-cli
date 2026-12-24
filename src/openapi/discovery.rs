@@ -4,7 +4,7 @@
 //! These structs serve as the internal representation that the command builder and
 //! executor consume.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use serde::Deserialize;
 
@@ -592,9 +592,10 @@ pub const DEFAULT_RETRY_JITTER: f64 = 0.1;
 /// canonical lever is `disabled: bool`, which the importer surfaces as
 /// `RetriesConfiguration::Disabled(value)`. cli-sdk extends the same
 /// extension with optional knobs that the runtime retry loop honors at
-/// request time: `max_attempts`, `base_delay_ms`, `factor`, `jitter`. The
-/// extra knobs are forward-compatible with the upstream importer — they
-/// are simply ignored on the fern side until the IR carries them.
+/// request time: `max_attempts`, `base_delay_ms`, `factor`, `jitter`, and
+/// `max_retry_after_ms`. The extra knobs are forward-compatible with the
+/// upstream importer — they are ignored on the fern side until the IR
+/// carries them.
 ///
 /// Resolution precedence (handled by the parser):
 /// - per-op block absent → inherit the spec-root block (or `None` if also absent)
@@ -634,8 +635,8 @@ pub fn retries_override() -> Option<u32> {
 ///
 /// `--retries N` means N attempts *after* the first, so `max_attempts` is
 /// `N + 1` and `--retries 0` is equivalent to `--no-retry`. The rest of the
-/// policy (backoff base, factor, jitter) is left as the spec declared it —
-/// the caller asked how many times to retry, not how to pace them.
+/// policy is left as the spec declared it — the caller asked how many times
+/// to retry, not how to pace them.
 pub fn with_retries_override(base: &RetriesConfig) -> RetriesConfig {
     match retries_override() {
         Some(additional) => RetriesConfig {
@@ -662,7 +663,7 @@ pub struct RetriesConfig {
     pub max_attempts: u32,
     /// Base delay between retries in milliseconds. The actual wait before
     /// retry `n` (1-indexed) is `base_delay_ms * factor^(n-1)`, plus
-    /// optional jitter, capped by any server-supplied `Retry-After`.
+    /// optional jitter, unless a valid `Retry-After` supplies the delay instead.
     pub base_delay_ms: u64,
     /// Growth factor for exponential backoff (e.g. `2.0` doubles the
     /// delay each retry).
@@ -671,6 +672,9 @@ pub struct RetriesConfig {
     /// random offset in `±10%` of the computed delay so a stampede of
     /// clients does not synchronize retries.
     pub jitter: f64,
+    /// Skip the retry if the server asks for a longer delay than this limit.
+    /// `None` honors any valid `Retry-After` delay.
+    pub max_retry_after_ms: Option<u64>,
 }
 
 impl Default for RetriesConfig {
@@ -681,6 +685,7 @@ impl Default for RetriesConfig {
             base_delay_ms: DEFAULT_RETRY_BASE_DELAY_MS,
             factor: DEFAULT_RETRY_FACTOR,
             jitter: DEFAULT_RETRY_JITTER,
+            max_retry_after_ms: None,
         }
     }
 }
@@ -697,6 +702,7 @@ impl RetriesConfig {
             base_delay_ms: 0,
             factor: DEFAULT_RETRY_FACTOR,
             jitter: 0.0,
+            max_retry_after_ms: None,
         }
     }
 }
@@ -1360,7 +1366,7 @@ pub struct FernEnumValue {
     pub description: Option<String>,
 }
 
-/// JSON Schema `additionalProperties` constraint on an object schema.
+/// Boolean or schema-valued constraint for additional or pattern-matched properties.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(untagged)]
 pub enum AdditionalProperties {
@@ -1383,6 +1389,8 @@ pub struct JsonSchema {
     pub description: Option<String>,
     #[serde(default)]
     pub properties: HashMap<String, JsonSchemaProperty>,
+    #[serde(default)]
+    pub pattern_properties: BTreeMap<String, AdditionalProperties>,
     #[serde(rename = "$ref")]
     pub schema_ref: Option<String>,
     pub items: Option<Box<JsonSchemaProperty>>,
@@ -1443,6 +1451,8 @@ pub struct JsonSchemaProperty {
     pub items: Option<Box<JsonSchemaProperty>>,
     #[serde(default)]
     pub properties: HashMap<String, JsonSchemaProperty>,
+    #[serde(default)]
+    pub pattern_properties: BTreeMap<String, AdditionalProperties>,
     /// Names of nested object properties that the source schema marks as
     /// required. Lowered from the OpenAPI `required: [...]` keyword on
     /// object-typed schemas. Empty when the source had no `required` list
@@ -1504,6 +1514,7 @@ mod tests {
             base_delay_ms: 250,
             factor: 3.0,
             jitter: 0.5,
+            max_retry_after_ms: Some(30_000),
         };
         set_retries_override(Some(5));
         let merged = with_retries_override(&spec);
@@ -1512,6 +1523,7 @@ mod tests {
         assert_eq!(merged.base_delay_ms, 250);
         assert_eq!(merged.factor, 3.0);
         assert_eq!(merged.jitter, 0.5);
+        assert_eq!(merged.max_retry_after_ms, Some(30_000));
         set_retries_override(None);
     }
 

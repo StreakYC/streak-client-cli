@@ -31,7 +31,7 @@ use std::time::Duration;
 use secrecy::{ExposeSecret, SecretString};
 use serde::Deserialize;
 
-use crate::auth::keyring_store::{active_store, lock_credential};
+use crate::auth::keyring_store::{active_store, lock_credential_async};
 use crate::auth::login::{LoginContext, LoginFlow};
 use crate::auth::oauth_common::{
     parse_oauth_error_body, token_http_client, truncate_body, TokenSuccessBody,
@@ -346,8 +346,7 @@ async fn run_device_code(
                 ok.expires_in,
             );
             let stored = bundle.to_keyring_value()?;
-            active_store().set(cli_name, &crate::profiles::keyring_account(scheme), &stored)?;
-            crate::profiles::note_stored_credential(cli_name, scheme, &stored);
+            save_oauth_credential(cli_name, scheme, &stored).await?;
             {
                 let mut err = std::io::stderr().lock();
                 let _ = writeln!(
@@ -848,12 +847,14 @@ async fn exchange_code_and_store(
         ok.expires_in,
     );
     let stored = bundle.to_keyring_value()?;
-    active_store().set(
-        &ctx.cli_name,
-        &crate::profiles::keyring_account(&flow.scheme),
-        &stored,
-    )?;
-    crate::profiles::note_stored_credential(&ctx.cli_name, &flow.scheme, &stored);
+    save_oauth_credential(&ctx.cli_name, &flow.scheme, &stored).await
+}
+
+async fn save_oauth_credential(cli_name: &str, scheme: &str, stored: &str) -> Result<(), CliError> {
+    let account = crate::profiles::keyring_account(scheme);
+    let _lock = lock_credential_async(cli_name, &account).await?;
+    active_store().set(cli_name, &account, stored)?;
+    crate::profiles::note_stored_credential(cli_name, scheme, stored);
     Ok(())
 }
 
@@ -1355,11 +1356,7 @@ impl OAuth2KeyringProvider {
             return Ok(bundle.access_token);
         }
 
-        let service = self.cli_name.clone();
-        let lock_account = account.clone();
-        let _lock = tokio::task::spawn_blocking(move || lock_credential(&service, &lock_account))
-            .await
-            .map_err(|e| CliError::Auth(format!("Could not lock saved credentials: {e}")))??;
+        let _lock = lock_credential_async(&self.cli_name, &account).await?;
         let raw = store
             .get_fresh(&self.cli_name, &account)?
             .ok_or_else(not_logged_in)?;
@@ -1920,6 +1917,75 @@ mod tests {
 
         assert!(test_refresh_provider(&server).resolve_async().await.is_err());
         assert_eq!(store.get("my-cli", "OAuth2").unwrap(), None);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[serial]
+    async fn login_waits_for_refresh_before_saving_its_credential() {
+        let _config = TestConfigDir::new();
+        for (response, invalid_grant) in [
+            (rotated_token_response(), false),
+            (
+                ResponseTemplate::new(400).set_body_json(serde_json::json!({
+                    "error": "invalid_grant"
+                })),
+                true,
+            ),
+        ] {
+            let server = MockServer::start().await;
+            let (store, old) = expired_credential();
+            let request_started = Arc::new(tokio::sync::Notify::new());
+            let notify = request_started.clone();
+            let (release, wait) = std::sync::mpsc::channel();
+            let wait = std::sync::Mutex::new(wait);
+            Mock::given(method("POST"))
+                .and(path("/token"))
+                .respond_with(move |_: &wiremock::Request| {
+                    notify.notify_one();
+                    wait.lock()
+                        .unwrap()
+                        .recv_timeout(Duration::from_secs(5))
+                        .unwrap();
+                    response.clone()
+                })
+                .expect(1)
+                .mount(&server)
+                .await;
+
+            let provider = test_refresh_provider(&server);
+            let refresh = tokio::spawn(async move { provider.resolve_async().await });
+            tokio::time::timeout(Duration::from_secs(5), request_started.notified())
+                .await
+                .unwrap();
+            let logged_in =
+                TokenBundle::from_token_response("login-acc", Some("login-ref"), Some(3600))
+                    .to_keyring_value()
+                    .unwrap();
+            let mut login = std::pin::pin!(save_oauth_credential("my-cli", "OAuth2", &logged_in));
+            let waiting = std::future::poll_fn(|cx| {
+                std::task::Poll::Ready(std::future::Future::poll(login.as_mut(), cx).is_pending())
+            })
+            .await;
+            let while_refreshing = store.get("my-cli", "OAuth2").unwrap();
+            release.send(()).unwrap();
+
+            assert!(waiting);
+            assert_eq!(while_refreshing.as_deref(), Some(old.as_str()));
+            let refresh = refresh.await.unwrap();
+            if invalid_grant {
+                assert!(refresh
+                    .unwrap_err()
+                    .to_string()
+                    .contains("Your session has expired"));
+            } else {
+                assert_eq!(refresh.unwrap(), "new-acc");
+            }
+            login.await.unwrap();
+            assert_eq!(
+                store.get("my-cli", "OAuth2").unwrap().as_deref(),
+                Some(logged_in.as_str())
+            );
+        }
     }
 
     #[tokio::test]

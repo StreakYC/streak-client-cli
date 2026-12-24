@@ -7,15 +7,15 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use serde::{Deserialize, Deserializer};
 
-use crate::text::to_kebab_flag;
+use crate::error::CliError;
 use crate::openapi::discovery::{
-    Availability, BinaryRequestBody, BodyEncoding, GlobalHeader, GlobalParameter,
-    GlobalParameterApplyMode, GlobalParameterLocation, IdempotencyHeader, JsonSchema,
-    JsonSchemaProperty, MethodParameter, MultipartField, PaginationConfig, RestDescription,
-    RestMethod, RestResource, RetriesConfig, SchemaRef, SdkGroupInfo, SdkVariable,
+    AdditionalProperties, Availability, BinaryRequestBody, BodyEncoding, GlobalHeader,
+    GlobalParameter, GlobalParameterApplyMode, GlobalParameterLocation, IdempotencyHeader,
+    JsonSchema, JsonSchemaProperty, MethodParameter, MultipartField, PaginationConfig,
+    RestDescription, RestMethod, RestResource, RetriesConfig, SchemaRef, SdkGroupInfo, SdkVariable,
     SecurityScheme, StreamingConfig,
 };
-use crate::error::CliError;
+use crate::text::to_kebab_flag;
 
 /// Deserialize `x-fern-sdk-group-name` as either a string scalar or a list of
 /// strings. The Fern extension allows both forms; specs like AssemblyAI's use
@@ -988,6 +988,8 @@ struct OpenApiSchemaObject {
     description: Option<String>,
     #[serde(default, deserialize_with = "deserialize_schema_properties")]
     properties: HashMap<String, OpenApiSchemaObject>,
+    #[serde(default)]
+    pattern_properties: BTreeMap<String, OpenApiAdditionalProperties>,
     items: Option<Box<OpenApiSchemaObject>>,
     #[serde(default)]
     required: Vec<String>,
@@ -1231,7 +1233,8 @@ where
     Ok(result)
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Deserialize)]
+#[serde(untagged)]
 enum OpenApiAdditionalProperties {
     Bool(bool),
     Schema(Box<OpenApiSchemaObject>),
@@ -1711,7 +1714,11 @@ fn resolve_retries_extension(
     // specific block wins).
     let baseline = match root_baseline {
         Some(cfg) if cfg.enabled => cfg,
-        _ => RetriesConfig::default(),
+        Some(cfg) => RetriesConfig {
+            max_retry_after_ms: cfg.max_retry_after_ms,
+            ..RetriesConfig::default()
+        },
+        None => RetriesConfig::default(),
     };
 
     let map = match op {
@@ -1725,15 +1732,7 @@ fn resolve_retries_extension(
         }
     };
 
-    let config = apply_retries_object(baseline, map, op_id, /*inherited=*/ false)?;
-
-    // `max_attempts: 0` is treated identically to `disabled: true` so the
-    // executor doesn't have to special-case the count itself.
-    if config.max_attempts == 0 {
-        return Ok(Some(RetriesConfig::disabled()));
-    }
-
-    Ok(Some(config))
+    apply_retries_object(baseline, map, op_id, /*inherited=*/ false).map(Some)
 }
 
 /// Parse a standalone `x-fern-retries` value (root or operation) into a
@@ -1750,12 +1749,7 @@ fn parse_retries_value(
         serde_yaml::Value::Bool(true) => Ok(Some(RetriesConfig::default())),
         serde_yaml::Value::Bool(false) => Ok(Some(RetriesConfig::disabled())),
         serde_yaml::Value::Mapping(map) => {
-            let config =
-                apply_retries_object(RetriesConfig::default(), map, op_id, inherited)?;
-            if config.max_attempts == 0 {
-                return Ok(Some(RetriesConfig::disabled()));
-            }
-            Ok(Some(config))
+            apply_retries_object(RetriesConfig::default(), map, op_id, inherited).map(Some)
         }
         other => Err(CliError::Discovery(format!(
             "Invalid {} `x-fern-retries` for operation '{op_id}': expected an object or \
@@ -1846,6 +1840,21 @@ fn apply_retries_object(
         config.base_delay_ms = parsed;
     }
 
+    if let Some(v) = retries_field(map, &["max_retry_after_ms", "max-retry-after-ms"]) {
+        let Some(limit) = v.as_u64() else {
+            return Err(CliError::Discovery(format!(
+                "Invalid {} `x-fern-retries` for operation '{op_id}': field `max_retry_after_ms` \
+                must be a non-negative integer.",
+                if inherited {
+                    "inherited"
+                } else {
+                    "operation-level"
+                },
+            )));
+        };
+        config.max_retry_after_ms = Some(limit);
+    }
+
     if let Some(v) = retries_field(map, &["factor", "backoff_factor", "backoff-factor"]) {
         let parsed = retries_required_f64(v, "factor", op_id, inherited)?;
         if parsed < 1.0 {
@@ -1868,6 +1877,13 @@ fn apply_retries_object(
             )));
         }
         config.jitter = parsed;
+    }
+
+    if config.max_attempts == 0 {
+        return Ok(RetriesConfig {
+            max_retry_after_ms: config.max_retry_after_ms,
+            ..RetriesConfig::disabled()
+        });
     }
 
     Ok(config)
@@ -2134,6 +2150,7 @@ fn convert_schema_object(obj: &OpenApiSchemaObject) -> JsonSchema {
         nullable: obj.is_nullable(),
         description: obj.description.clone(),
         properties,
+        pattern_properties: convert_pattern_properties(obj),
         schema_ref: None,
         items: obj.items.as_ref().map(|i| Box::new(convert_schema_property(i))),
         // `effective_enum_values` rather than `obj.enum_values` so a `const:`
@@ -2157,6 +2174,13 @@ fn convert_schema_object(obj: &OpenApiSchemaObject) -> JsonSchema {
             .as_ref()
             .map(convert_additional_properties),
     }
+}
+
+fn convert_pattern_properties(obj: &OpenApiSchemaObject) -> BTreeMap<String, AdditionalProperties> {
+    obj.pattern_properties
+        .iter()
+        .map(|(pattern, schema)| (pattern.clone(), convert_additional_properties(schema)))
+        .collect()
 }
 
 fn convert_additional_properties(
@@ -2230,6 +2254,7 @@ fn convert_schema_property(obj: &OpenApiSchemaObject) -> JsonSchemaProperty {
         one_of: convert_composition_branches(&obj.one_of),
         any_of: convert_composition_branches(&obj.any_of),
         all_of: convert_composition_branches(&obj.all_of),
+        pattern_properties: convert_pattern_properties(obj),
         additional_properties: obj
             .additional_properties
             .as_ref()
@@ -12329,6 +12354,26 @@ paths:
     }
 
     #[test]
+    fn test_resolve_retries_max_retry_after_ms_operation_override() {
+        let root = yaml("max_retry_after_ms: 30000\n");
+        let op = yaml("max-retry-after-ms: 0\n");
+        let cfg = resolve_retries_extension(Some(&op), Some(&root), "getFoo")
+            .unwrap()
+            .unwrap();
+        assert_eq!(cfg.max_retry_after_ms, Some(0));
+        assert!(cfg.enabled);
+    }
+
+    #[test]
+    fn test_resolve_retries_invalid_max_retry_after_ms_errors() {
+        for value in ["-1", "0.5", "'30000'"] {
+            let op = yaml(&format!("max_retry_after_ms: {value}\n"));
+            let err = resolve_retries_extension(Some(&op), None, "getFoo").unwrap_err();
+            assert!(err.to_string().contains("max_retry_after_ms"), "{err}");
+        }
+    }
+
+    #[test]
     fn test_resolve_retries_root_disabled_inherited_by_default() {
         // Spec-root `{ disabled: true }` should propagate by default
         // to operations that don't declare their own block.
@@ -12374,6 +12419,31 @@ paths:
             .unwrap()
             .expect("max=0 normalizes to disabled");
         assert!(!cfg.enabled);
+    }
+
+    #[test]
+    #[serial_test::serial]
+    fn test_retries_override_preserves_retry_after_limit_after_max_attempts_zero() {
+        use crate::openapi::discovery::{set_retries_override, with_retries_override};
+
+        let disabled = yaml("max_attempts: 0\nmax_retry_after_ms: 30000\n");
+        let enabled = yaml("max_attempts: 2\n");
+        for (op, root) in [
+            (Some(&disabled), None),
+            (None, Some(&disabled)),
+            (Some(&enabled), Some(&disabled)),
+        ] {
+            let cfg = resolve_retries_extension(op, root, "getFoo")
+                .unwrap()
+                .unwrap();
+            set_retries_override(Some(3));
+            let overridden = with_retries_override(&cfg);
+            set_retries_override(None);
+
+            assert!(overridden.enabled);
+            assert_eq!(overridden.max_attempts, 4);
+            assert_eq!(overridden.max_retry_after_ms, Some(30_000));
+        }
     }
 
     #[test]
@@ -12459,6 +12529,7 @@ servers:
 x-fern-retries:
   max_attempts: 5
   base_delay_ms: 250
+  max_retry_after_ms: 30000
 paths:
   /foo:
     get:
@@ -12473,6 +12544,7 @@ paths:
         let root_cfg = doc.retries.as_ref().expect("root retries set");
         assert_eq!(root_cfg.max_attempts, 5);
         assert_eq!(root_cfg.base_delay_ms, 250);
+        assert_eq!(root_cfg.max_retry_after_ms, Some(30_000));
 
         let foo = doc.resources.get("foo").expect("foo resource");
         let get = foo
@@ -12483,6 +12555,7 @@ paths:
         let op_cfg = get.retries.as_ref().expect("op inherited retries");
         assert_eq!(op_cfg.max_attempts, 5);
         assert_eq!(op_cfg.base_delay_ms, 250);
+        assert_eq!(op_cfg.max_retry_after_ms, Some(30_000));
     }
 
     // ------------------------------------------------------------------

@@ -11,8 +11,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use serde_json::{json, Map, Value};
 
 use crate::openapi::discovery::{
-    JsonSchema, JsonSchemaProperty, PaginationConfig, RestDescription, RestMethod, RestResource,
-    StreamingConfig,
+    AdditionalProperties, JsonSchema, JsonSchemaProperty, PaginationConfig, RestDescription,
+    RestMethod, RestResource, StreamingConfig,
 };
 
 /// Build the spec document for the given subcommand path.
@@ -676,15 +676,13 @@ fn render_json_schema(
             json!(schema.all_of.iter().map(|p| render_property(schemas, p, visited)).collect::<Vec<_>>()),
         );
     }
-    match &schema.additional_properties {
-        Some(crate::openapi::discovery::AdditionalProperties::Bool(b)) => {
-            out.insert("additionalProperties".into(), json!(b));
-        }
-        Some(crate::openapi::discovery::AdditionalProperties::Schema(ap)) => {
-            out.insert("additionalProperties".into(), render_property(schemas, ap, visited));
-        }
-        None => {}
+    if let Some(additional) = &schema.additional_properties {
+        out.insert(
+            "additionalProperties".into(),
+            render_property_rule(schemas, additional, visited),
+        );
     }
+    render_pattern_properties(schemas, &schema.pattern_properties, visited, &mut out);
     Value::Object(out)
 }
 
@@ -789,16 +787,45 @@ fn render_property(
             json!(prop.all_of.iter().map(|p| render_property(schemas, p, visited)).collect::<Vec<_>>()),
         );
     }
-    match &prop.additional_properties {
-        Some(crate::openapi::discovery::AdditionalProperties::Bool(b)) => {
-            out.insert("additionalProperties".into(), json!(b));
-        }
-        Some(crate::openapi::discovery::AdditionalProperties::Schema(ap)) => {
-            out.insert("additionalProperties".into(), render_property(schemas, ap, visited));
-        }
-        None => {}
+    if let Some(additional) = &prop.additional_properties {
+        out.insert(
+            "additionalProperties".into(),
+            render_property_rule(schemas, additional, visited),
+        );
     }
+    render_pattern_properties(schemas, &prop.pattern_properties, visited, &mut out);
     Value::Object(out)
+}
+
+fn render_pattern_properties(
+    schemas: &HashMap<String, JsonSchema>,
+    patterns: &BTreeMap<String, AdditionalProperties>,
+    visited: &mut HashSet<String>,
+    out: &mut Map<String, Value>,
+) {
+    if !patterns.is_empty() {
+        let rendered = patterns
+            .iter()
+            .map(|(pattern, rule)| {
+                (
+                    pattern.clone(),
+                    render_property_rule(schemas, rule, visited),
+                )
+            })
+            .collect();
+        out.insert("patternProperties".into(), Value::Object(rendered));
+    }
+}
+
+fn render_property_rule(
+    schemas: &HashMap<String, JsonSchema>,
+    rule: &AdditionalProperties,
+    visited: &mut HashSet<String>,
+) -> Value {
+    match rule {
+        AdditionalProperties::Bool(value) => json!(value),
+        AdditionalProperties::Schema(schema) => render_property(schemas, schema, visited),
+    }
 }
 
 fn collect_resource_ops(res: &RestResource, path: &[&str], ops: &mut Vec<Value>) {
@@ -889,6 +916,34 @@ mod tests {
         let arr = output.as_array().unwrap();
         assert_eq!(arr.len(), 1);
         assert_eq!(arr[0]["operation"], "users.get");
+    }
+
+    #[test]
+    fn test_render_pattern_properties() {
+        let doc = crate::openapi::parser::load_openapi_spec(
+            r#"
+openapi: 3.1.0
+info: {title: Gardens, version: 1.0.0}
+paths: {}
+components:
+  schemas:
+    Garden:
+      type: object
+      patternProperties:
+        '^bed_':
+          patternProperties:
+            '^plant_': {type: integer}
+            '^weed_': false
+"#,
+            "garden",
+        )
+        .unwrap();
+        let rendered =
+            render_json_schema(&doc.schemas, &doc.schemas["Garden"], &mut HashSet::new());
+        assert_eq!(
+            rendered["patternProperties"]["^bed_"]["patternProperties"],
+            json!({"^plant_": {"type": "integer"}, "^weed_": false})
+        );
     }
 
     #[test]

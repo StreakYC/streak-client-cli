@@ -92,6 +92,17 @@ pub(crate) fn lock_credential(service: &str, account: &str) -> Result<Option<Fil
     lock_credential_at(&dir, service, account)
 }
 
+pub(crate) async fn lock_credential_async(
+    service: &str,
+    account: &str,
+) -> Result<Option<File>, CliError> {
+    let service = service.to_owned();
+    let account = account.to_owned();
+    tokio::task::spawn_blocking(move || lock_credential(&service, &account))
+        .await
+        .map_err(|e| CliError::Auth(format!("Could not lock saved credentials: {e}")))?
+}
+
 #[cfg(unix)]
 fn effective_uid() -> libc::uid_t {
     // SAFETY: geteuid takes no arguments and has no memory preconditions.

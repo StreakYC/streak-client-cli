@@ -270,14 +270,14 @@ pub(crate) fn config_dir() -> Option<PathBuf> {
 }
 
 #[cfg(test)]
-pub(super) struct TestConfigDir {
+pub(crate) struct TestConfigDir {
     _dir: tempfile::TempDir,
     previous: Vec<(&'static str, Option<std::ffi::OsString>)>,
 }
 
 #[cfg(test)]
 impl TestConfigDir {
-    pub(super) fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let mut keys = vec!["HOME"];
         if cfg!(windows) {
