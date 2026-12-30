@@ -5,12 +5,9 @@ Full command reference for `streak`.
 ## Commands
 
 - [`streak api-keys`](#streak-api-keys)
-- [`streak auth`](#streak-auth)
 - [`streak boxes`](#streak-boxes)
 - [`streak comments`](#streak-comments)
-- [`streak completion`](#streak-completion)
 - [`streak contacts`](#streak-contacts)
-- [`streak man`](#streak-man)
 - [`streak meetings`](#streak-meetings)
 - [`streak organizations`](#streak-organizations)
 - [`streak pipelines`](#streak-pipelines)
@@ -57,40 +54,6 @@ List API keys
 |------|------|----------|-------------|
 | `--limit` | `integer (int32)` | No | Number of items to return. |
 | `--page` | `integer (int32)` | No | Zero-based page number |
-
-<!-- fern:cli:start -->
----
-
-### `streak auth`
-
-#### `streak auth login`
-
-Authenticate this CLI (runs the declared OAuth flow, or pastes a token)
-
-| Flag | Type | Required | Description |
-|------|------|----------|-------------|
-| `--from-env` | `bool` | No | Capture the credential from this CLI's own environment variables into the active profile's keyring slot, instead of reading it from stdin |
-| `--with-token` | `bool` | No | Bypass any declared OAuth flow; read a token from stdin into the keyring |
-| `--scheme` | `scheme` | No | Auth scheme name (required when multiple are declared) |
-| `--no-browser` | `bool` | No | Don't auto-open a browser (PKCE / device-code flows) |
-
-#### `streak auth logout`
-
-Remove stored credentials from the keyring
-
-| Flag | Type | Required | Description |
-|------|------|----------|-------------|
-| `--scheme` | `scheme` | No | Auth scheme name (required when multiple schemes have stored credentials) |
-
-#### `streak auth status`
-
-Show every credential source for each declared scheme
-
-| Flag | Type | Required | Description |
-|------|------|----------|-------------|
-| `--json` | `bool` | No | Emit machine-readable JSON (for agents) |
-
-<!-- fern:cli:end -->
 
 ---
 
@@ -409,19 +372,6 @@ Update comment
 | `--mentions` | `object[]` | No | New mention ranges for the comment text. Omit this field to keep existing mentions unchanged. |
 | `--message` | `string` | No | New comment text. Omit this field to keep the existing comment text unchanged. |
 
-<!-- fern:cli:start -->
----
-
-### `streak completion`
-
-Set up tab completion
-
-| Flag | Type | Required | Description |
-|------|------|----------|-------------|
-| `<shell>` | `shell` | No | Print the script for this shell (bash, zsh, fish, powershell, elvish). Omit to enable completion for the shell you're using |
-
-<!-- fern:cli:end -->
-
 ---
 
 ### `streak contacts`
@@ -603,15 +553,6 @@ Sets one custom text field value on a contact. An empty string clears its text.
 | `--team-key` | `string` | Yes |  |
 | `--json` | `JSON|-` | No | Request body as JSON (or `-` to read from stdin) |
 | `--value` | `string` | Yes | Text to store. Use an empty string to clear the text. |
-
-<!-- fern:cli:start -->
----
-
-### `streak man`
-
-Generate a man page (roff format)
-
-<!-- fern:cli:end -->
 
 ---
 

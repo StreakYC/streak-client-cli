@@ -13,7 +13,7 @@ fn main() {
         .auth(BearerAuth::new("bearerAuth").env("STREAK_TOKEN"))
         .binding(
             OpenApiBinding::new()
-                .spec(include_str!("openapi0.json"))
+                .spec(include_str!("openapi1.json"))
         );
 
     let app = custom::register(app);
