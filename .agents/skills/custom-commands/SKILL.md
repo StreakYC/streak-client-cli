@@ -68,6 +68,7 @@ with the following sub-clients:
 | `client.api_keys` | `streak_sdk::api::ApiKeysClient` | api_keys operations |
 | `client.boxes` | `streak_sdk::api::BoxesClient` | boxes operations |
 | `client.users` | `streak_sdk::api::UsersClient` | users operations |
+| `client.agents` | `streak_sdk::api::AgentsClient` | agents operations |
 | `client.comments` | `streak_sdk::api::CommentsClient` | comments operations |
 | `client.meetings` | `streak_sdk::api::MeetingsClient` | meetings operations |
 | `client.tasks` | `streak_sdk::api::TasksClient` | tasks operations |

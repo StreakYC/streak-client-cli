@@ -11,7 +11,7 @@ pub struct TaskCreateBody {
     #[serde(rename = "dueDate")]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub due_date: Option<i64>,
-    /// Users to assign to this task. Omit to assign the task to the creator.
+    /// Users to assign to this task, each identified by userKey or email. Omit to assign the creator. Send [] to create an unassigned task.
     #[serde(rename = "assignedTo")]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub assigned_to: Option<Vec<AssigneeInput>>,

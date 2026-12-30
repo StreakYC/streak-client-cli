@@ -14,7 +14,7 @@ pub struct TaskUpdateBody {
     /// New task completion status. Omit this field to keep existing status unchanged.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub status: Option<String>,
-    /// Replacement users assigned to this task. Omit this field to keep existing assignees unchanged.
+    /// Replaces all task assignees. Identify each user by userKey or email. Send [] to remove all assignees. Omit to keep current assignees.
     #[serde(rename = "assignedTo")]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub assigned_to: Option<Vec<AssigneeInput>>,

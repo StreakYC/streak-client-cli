@@ -112,7 +112,7 @@ pub enum BoxTimelineEntry {
             #[serde(default)]
             timeline_date: i64,
             #[serde(default)]
-            obj: AgentRunBrief,
+            obj: AgentSession,
             #[serde(default)]
             children: Vec<Box<BoxTimelineEntry>>,
         },
@@ -180,7 +180,7 @@ impl BoxTimelineEntry {
         Self::NewsfeedEntry { key, timeline_date, obj, children }
     }
 
-    pub fn agent_run(key: String, timeline_date: i64, obj: AgentRunBrief, children: Vec<Box<BoxTimelineEntry>>) -> Self {
+    pub fn agent_run(key: String, timeline_date: i64, obj: AgentSession, children: Vec<Box<BoxTimelineEntry>>) -> Self {
         Self::AgentRun { key, timeline_date, obj, children }
     }
 

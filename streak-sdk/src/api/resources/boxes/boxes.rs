@@ -773,7 +773,7 @@ impl BoxesClient {
     ///                 notes: None,
     ///                 stage_key: None,
     ///                 fields: None,
-    ///                 assigned_to_sharing_entries: None,
+    ///                 assigned_to: None,
     ///                 linked_box_keys: None,
     ///                 follower_keys: None,
     ///                 contacts: None,

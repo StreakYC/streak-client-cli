@@ -2,7 +2,7 @@ pub use crate::prelude::*;
 #[allow(unused_imports)]
 use super::*;
 
-/// Assignee identified by user key or email address. At least one must be provided. If both are specified, userKey takes precedence.
+/// One user to assign to a box or task. The user must have access to the pipeline. Provide userKey or email. If you provide both, userKey takes precedence.
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq, Hash)]
 pub struct AssigneeInput {
     /// Key for the assigned user. Takes precedence when both userKey and email are specified.

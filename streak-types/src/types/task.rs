@@ -23,7 +23,7 @@ pub struct Task {
     /// The user who created this task.
     #[serde(default)]
     pub creator: UserBrief,
-    /// Users assigned to this task. Tasks created without explicit assignees are assigned to the creator by default.
+    /// Users assigned to this task. Each entry includes userKey and, when available, email. For the parent box's assignees, see Box.assignedTo.
     #[serde(rename = "assignedTo")]
     #[serde(default)]
     pub assigned_to: Vec<UserBrief>,

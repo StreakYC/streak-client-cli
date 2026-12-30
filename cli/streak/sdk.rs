@@ -66,6 +66,7 @@ pub fn client(ctx: &AppContext) -> streak_sdk::api::ApiClient {
         api_keys: streak_sdk::api::ApiKeysClient { http_client: http_client.clone() },
         boxes: streak_sdk::api::BoxesClient { http_client: http_client.clone() },
         users: streak_sdk::api::UsersClient { http_client: http_client.clone() },
+        agents: streak_sdk::api::AgentsClient { http_client: http_client.clone() },
         comments: streak_sdk::api::CommentsClient { http_client: http_client.clone() },
         meetings: streak_sdk::api::MeetingsClient { http_client: http_client.clone() },
         tasks: streak_sdk::api::TasksClient { http_client: http_client.clone() },

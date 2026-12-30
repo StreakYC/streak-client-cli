@@ -99,10 +99,10 @@ pub struct Box_ {
     #[serde(rename = "summarySnippet")]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub summary_snippet: Option<String>,
-    /// Assigned to sharing entries for this box.
-    #[serde(rename = "assignedToSharingEntries")]
+    /// Users assigned directly to this box in the Assigned To column. Each entry includes userKey and, when available, email. Assignments on tasks are separate.
+    #[serde(rename = "assignedTo")]
     #[serde(default)]
-    pub assigned_to_sharing_entries: Vec<UserBrief>,
+    pub assigned_to: Vec<UserBrief>,
     /// Creator sharing entry for this box.
     #[serde(rename = "creatorSharingEntry")]
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -153,7 +153,7 @@ pub struct Box_ {
     #[serde(rename = "taskOverdueCount")]
     #[serde(default)]
     pub task_overdue_count: i64,
-    /// Task assignee key set for this box.
+    /// User keys for everyone assigned to a task on this box, including completed tasks.
     #[serde(rename = "taskAssigneeKeySet")]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub task_assignee_key_set: Option<Vec<String>>,
@@ -165,23 +165,23 @@ pub struct Box_ {
     #[serde(rename = "earliestOverdueTaskDueDate")]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub earliest_overdue_task_due_date: Option<i64>,
-    /// Overdue task assignee key set for this box.
+    /// User keys for everyone assigned to an overdue task on this box.
     #[serde(rename = "overdueTaskAssigneeKeySet")]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub overdue_task_assignee_key_set: Option<Vec<String>>,
-    /// Incomplete task assignee key set for this box.
+    /// User keys for everyone assigned to an incomplete task on this box.
     #[serde(rename = "incompleteTaskAssigneeKeySet")]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub incomplete_task_assignee_key_set: Option<Vec<String>>,
-    /// Task assignee sharing entry set for this box.
+    /// Users assigned to one or more tasks on this box. For the box's own assignees, see assignedTo.
     #[serde(rename = "taskAssigneeSharingEntrySet")]
     #[serde(default)]
     pub task_assignee_sharing_entry_set: Vec<UserBrief>,
-    /// Overdue task assignee sharing entry set for this box.
+    /// Users assigned to one or more overdue tasks on this box.
     #[serde(rename = "overdueTaskAssigneeSharingEntrySet")]
     #[serde(default)]
     pub overdue_task_assignee_sharing_entry_set: Vec<UserBrief>,
-    /// Incomplete task assignee sharing entry set for this box.
+    /// Users assigned to one or more incomplete tasks on this box.
     #[serde(rename = "incompleteTaskAssigneeSharingEntrySet")]
     #[serde(default)]
     pub incomplete_task_assignee_sharing_entry_set: Vec<UserBrief>,
@@ -338,7 +338,7 @@ pub struct Box_Builder {
     name: Option<String>,
     notes: Option<String>,
     summary_snippet: Option<String>,
-    assigned_to_sharing_entries: Option<Vec<UserBrief>>,
+    assigned_to: Option<Vec<UserBrief>>,
     creator_sharing_entry: Option<UserBrief>,
     follower_sharing_entries: Option<Vec<UserBrief>>,
     stage_key: Option<String>,
@@ -513,8 +513,8 @@ impl Box_Builder {
         self
     }
 
-    pub fn assigned_to_sharing_entries(mut self, value: Vec<UserBrief>) -> Self {
-        self.assigned_to_sharing_entries = Some(value);
+    pub fn assigned_to(mut self, value: Vec<UserBrief>) -> Self {
+        self.assigned_to = Some(value);
         self
     }
 
@@ -781,7 +781,7 @@ impl Box_Builder {
     /// - [`total_number_of_last_sent_email_links_clicks`](Box_Builder::total_number_of_last_sent_email_links_clicks)
     /// - [`total_number_of_sent_emails_views`](Box_Builder::total_number_of_sent_emails_views)
     /// - [`total_number_of_received_emails`](Box_Builder::total_number_of_received_emails)
-    /// - [`assigned_to_sharing_entries`](Box_Builder::assigned_to_sharing_entries)
+    /// - [`assigned_to`](Box_Builder::assigned_to)
     /// - [`follower_sharing_entries`](Box_Builder::follower_sharing_entries)
     /// - [`email_addresses`](Box_Builder::email_addresses)
     /// - [`task_complete_count`](Box_Builder::task_complete_count)
@@ -830,7 +830,7 @@ impl Box_Builder {
             name: self.name,
             notes: self.notes,
             summary_snippet: self.summary_snippet,
-            assigned_to_sharing_entries: self.assigned_to_sharing_entries.ok_or_else(|| BuildError::missing_field("assigned_to_sharing_entries"))?,
+            assigned_to: self.assigned_to.ok_or_else(|| BuildError::missing_field("assigned_to"))?,
             creator_sharing_entry: self.creator_sharing_entry,
             follower_sharing_entries: self.follower_sharing_entries.ok_or_else(|| BuildError::missing_field("follower_sharing_entries"))?,
             stage_key: self.stage_key,

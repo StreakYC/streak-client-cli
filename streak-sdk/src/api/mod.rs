@@ -10,9 +10,9 @@
 pub mod resources;
 
 pub use resources::{
-    ApiClient, ApiKeysClient, BoxesClient, CommentsClient, ContactsClient, MeetingsClient,
-    OrganizationsClient, PipelinesClient, SnippetsClient, TasksClient, TeamsClient, UsersClient,
-    WebhooksClient,
+    AgentsClient, ApiClient, ApiKeysClient, BoxesClient, CommentsClient, ContactsClient,
+    MeetingsClient, OrganizationsClient, PipelinesClient, SnippetsClient, TasksClient, TeamsClient,
+    UsersClient, WebhooksClient,
 };
 
 pub use streak_types::*;

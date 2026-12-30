@@ -5,6 +5,7 @@
 //! - **API Keys**
 //! - **Boxes**
 //! - **Users**
+//! - **Agents**
 //! - **Comments**
 //! - **Meetings**
 //! - **Tasks**
@@ -19,6 +20,7 @@ use crate::api::*;
 use crate::{ApiError, ClientConfig, HttpClient, QueryBuilder, RequestOptions};
 use reqwest::Method;
 
+pub mod agents;
 pub mod api_keys;
 pub mod boxes;
 pub mod comments;
@@ -37,6 +39,7 @@ pub struct ApiClient {
     pub api_keys: ApiKeysClient,
     pub boxes: BoxesClient,
     pub users: UsersClient,
+    pub agents: AgentsClient,
     pub comments: CommentsClient,
     pub meetings: MeetingsClient,
     pub tasks: TasksClient,
@@ -56,6 +59,7 @@ impl ApiClient {
             api_keys: ApiKeysClient::new(config.clone())?,
             boxes: BoxesClient::new(config.clone())?,
             users: UsersClient::new(config.clone())?,
+            agents: AgentsClient::new(config.clone())?,
             comments: CommentsClient::new(config.clone())?,
             meetings: MeetingsClient::new(config.clone())?,
             tasks: TasksClient::new(config.clone())?,
@@ -130,6 +134,7 @@ impl ApiClient {
     }
 }
 
+pub use agents::AgentsClient;
 pub use api_keys::ApiKeysClient;
 pub use boxes::BoxesClient;
 pub use comments::CommentsClient;

@@ -4,13 +4,11 @@ Full command reference for `streak`.
 
 ## Commands
 
+- [`streak agents`](#streak-agents)
 - [`streak api-keys`](#streak-api-keys)
-- [`streak auth`](#streak-auth)
 - [`streak boxes`](#streak-boxes)
 - [`streak comments`](#streak-comments)
-- [`streak completion`](#streak-completion)
 - [`streak contacts`](#streak-contacts)
-- [`streak man`](#streak-man)
 - [`streak meetings`](#streak-meetings)
 - [`streak organizations`](#streak-organizations)
 - [`streak pipelines`](#streak-pipelines)
@@ -22,6 +20,45 @@ Full command reference for `streak`.
 - [`streak teams`](#streak-teams)
 - [`streak users`](#streak-users)
 - [`streak webhooks`](#streak-webhooks)
+
+---
+
+### `streak agents`
+
+#### `streak agents get-agent-sessions`
+
+Lists the agent's sessions a page at a time. Pass the returned nextCursor or previousCursor as cursor to get the next or previous page with the same direction and trigger kinds. A cursor can't be combined with start, direction, or triggerKinds.
+
+`GET /v2/agents/{agentUserKey}/sessions`
+
+| Flag | Type | Required | Description |
+|------|------|----------|-------------|
+| `--agent-user-key` | `string` | Yes |  |
+| `--direction` | `older | newer` | No | older lists newest first. newer lists oldest first. |
+| `--start` | `integer (int64)` | No | Where the first page starts, in epoch milliseconds: sessions that started before it when paging older, at or after it when paging newer. Without it, paging older starts at the newest session and paging newer at the oldest. |
+| `--trigger-kinds` | `string` | No | Lists sessions with at least one invocation matching any of the supplied trigger kinds. Pass a comma-separated list such as SCHEDULE,WEBHOOK or a JSON array such as ["SCHEDULE","WEBHOOK"]. |
+| `--cursor` | `string` | No | Cursor returned by the previous response. Omit or leave empty to start from the beginning. |
+| `--limit` | `integer (int32)` | No | Maximum number of results to return. Defaults to 100. Values above 500 are capped. |
+
+#### `streak agents get-session`
+
+Returns the session summary, changes, invocation inputs and transcript. Requires read access to the agent and every box referenced by its invocations.
+
+`GET /v2/sessions/{sessionId}`
+
+| Flag | Type | Required | Description |
+|------|------|----------|-------------|
+| `--session-id` | `string` | Yes |  |
+
+#### `streak agents get-team-agent-stats`
+
+Returns each agent's assigned box count, session counts for the past seven days and latest session start across all time.
+
+`GET /v2/teams/{teamKey}/agents/stats`
+
+| Flag | Type | Required | Description |
+|------|------|----------|-------------|
+| `--team-key` | `string` | Yes |  |
 
 ---
 
@@ -57,40 +94,6 @@ List API keys
 |------|------|----------|-------------|
 | `--limit` | `integer (int32)` | No | Number of items to return. |
 | `--page` | `integer (int32)` | No | Zero-based page number |
-
-<!-- fern:cli:start -->
----
-
-### `streak auth`
-
-#### `streak auth login`
-
-Authenticate this CLI (runs the declared OAuth flow, or pastes a token)
-
-| Flag | Type | Required | Description |
-|------|------|----------|-------------|
-| `--from-env` | `bool` | No | Capture the credential from this CLI's own environment variables into the active profile's keyring slot, instead of reading it from stdin |
-| `--with-token` | `bool` | No | Bypass any declared OAuth flow; read a token from stdin into the keyring |
-| `--scheme` | `scheme` | No | Auth scheme name (required when multiple are declared) |
-| `--no-browser` | `bool` | No | Don't auto-open a browser (PKCE / device-code flows) |
-
-#### `streak auth logout`
-
-Remove stored credentials from the keyring
-
-| Flag | Type | Required | Description |
-|------|------|----------|-------------|
-| `--scheme` | `scheme` | No | Auth scheme name (required when multiple schemes have stored credentials) |
-
-#### `streak auth status`
-
-Show every credential source for each declared scheme
-
-| Flag | Type | Required | Description |
-|------|------|----------|-------------|
-| `--json` | `bool` | No | Emit machine-readable JSON (for agents) |
-
-<!-- fern:cli:end -->
 
 ---
 
@@ -141,7 +144,7 @@ Create a box
 | `--pipeline-key` | `string` | Yes |  |
 | `--override-validator` | `boolean` | No | Override blocking box validation rules when the current user has permission. |
 | `--json` | `JSON|-` | No | Request body as JSON (or `-` to read from stdin) |
-| `--assigned-to-sharing-entries` | `object[]` | No | Users assigned to the box. An empty list removes all assignments. |
+| `--assigned-to` | `object[]` | No | Replaces the list of users in the box's Assigned To column. Identify each user by userKey or email. Send [] to clear all assignees. Omit to assign the creator on create or keep the current assignees on update. |
 | `--contacts` | `object[]` | No | Contacts linked to the box. An empty list removes all contacts. |
 | `--fields` | `object` | No | Custom field values keyed by field key. Null entries leave fields unchanged. |
 | `--follower-keys` | `string[]` | No | Users following the box. An empty list removes all followers. |
@@ -285,7 +288,7 @@ Applies the supplied properties to a box. Omitted or null properties leave value
 | `--box-key` | `string` | Yes |  |
 | `--override-validator` | `boolean` | No | Override blocking box validation rules when the current user has permission. |
 | `--json` | `JSON|-` | No | Request body as JSON (or `-` to read from stdin) |
-| `--assigned-to-sharing-entries` | `object[]` | No | Users assigned to the box. An empty list removes all assignments. |
+| `--assigned-to` | `object[]` | No | Replaces the list of users in the box's Assigned To column. Identify each user by userKey or email. Send [] to clear all assignees. Omit to assign the creator on create or keep the current assignees on update. |
 | `--contacts` | `object[]` | No | Contacts linked to the box. An empty list removes all contacts. |
 | `--fields` | `object` | No | Custom field values keyed by field key. Null entries leave fields unchanged. |
 | `--follower-keys` | `string[]` | No | Users following the box. An empty list removes all followers. |
@@ -408,19 +411,6 @@ Update comment
 | `--json` | `JSON|-` | No | Request body as JSON (or `-` to read from stdin) |
 | `--mentions` | `object[]` | No | New mention ranges for the comment text. Omit this field to keep existing mentions unchanged. |
 | `--message` | `string` | No | New comment text. Omit this field to keep the existing comment text unchanged. |
-
-<!-- fern:cli:start -->
----
-
-### `streak completion`
-
-Set up tab completion
-
-| Flag | Type | Required | Description |
-|------|------|----------|-------------|
-| `<shell>` | `shell` | No | Print the script for this shell (bash, zsh, fish, powershell, elvish). Omit to enable completion for the shell you're using |
-
-<!-- fern:cli:end -->
 
 ---
 
@@ -603,15 +593,6 @@ Sets one custom text field value on a contact. An empty string clears its text.
 | `--team-key` | `string` | Yes |  |
 | `--json` | `JSON|-` | No | Request body as JSON (or `-` to read from stdin) |
 | `--value` | `string` | Yes | Text to store. Use an empty string to clear the text. |
-
-<!-- fern:cli:start -->
----
-
-### `streak man`
-
-Generate a man page (roff format)
-
-<!-- fern:cli:end -->
 
 ---
 
@@ -1193,7 +1174,7 @@ Create task
 |------|------|----------|-------------|
 | `--box-key` | `string` | Yes | Key for the box to create the task on. |
 | `--json` | `JSON|-` | No | Request body as JSON (or `-` to read from stdin) |
-| `--assigned-to` | `object[]` | No | Users to assign to this task. Omit to assign the task to the creator. |
+| `--assigned-to` | `object[]` | No | Users to assign to this task, each identified by userKey or email. Omit to assign the creator. Send [] to create an unassigned task. |
 | `--draft` | `boolean` | No |  |
 | `--due-date` | `integer (int64)` | No | Task due date, in epoch milliseconds. Use -1 to create a task with no due date. |
 | `--is-draft` | `boolean` | No | Whether to create this task as a draft. Draft tasks do not send notifications or webhooks. |
@@ -1258,7 +1239,7 @@ Updates a task by key. Omitted body fields are left unchanged.
 |------|------|----------|-------------|
 | `--task-key` | `string` | Yes | Key for the task to update. |
 | `--json` | `JSON|-` | No | Request body as JSON (or `-` to read from stdin) |
-| `--assigned-to` | `object[]` | No | Replacement users assigned to this task. Omit this field to keep existing assignees unchanged. |
+| `--assigned-to` | `object[]` | No | Replaces all task assignees. Identify each user by userKey or email. Send [] to remove all assignees. Omit to keep current assignees. |
 | `--draft` | `boolean` | No |  |
 | `--due-date` | `integer (int64)` | No | New task due date, in epoch milliseconds. Use -1 to clear the due date. |
 | `--is-draft` | `boolean` | No | Whether to publish a draft task. Omit this field to keep existing draft state unchanged. |
@@ -1330,6 +1311,26 @@ Updates a team by key. Omitted body fields are left unchanged.
 ---
 
 ### `streak users`
+
+#### `streak users create-agent-user`
+
+Creates an agent on the team with the supplied playbook and returns its user record.
+
+`POST /v2/teams/{teamKey}/users`
+
+| Flag | Type | Required | Description |
+|------|------|----------|-------------|
+| `--team-key` | `string` | Yes |  |
+| `--json` | `JSON|-` | No | Request body as JSON (or `-` to read from stdin) |
+| `--assignment-mode` | `string` | No | MANUAL: Streak never assigns the agent. AUTOMATIC: Streak assigns the agent to every new box created in a pipeline the agent has access to. Boxes created by CSV or bulk import are excluded. Defaults to MANUAL when omitted. |
+| `--avatar-icon` | `object` | No | Avatar icon for the new agent user. |
+| `--avatar-icon.background-color` | `string` | No | Background color as a hex CSS color. |
+| `--avatar-icon.foreground-color` | `string` | No | Icon color as a hex CSS color. |
+| `--avatar-icon.icon` | `smart_toy | family_star | headset_mic | support_agent | person_search | document_search | stethoscope | insert_chart | code_xml | frame_bug | build | sell | attach_money | money_bag | delivery_truck_speed | package_2 | notifications | handshake` | No | Material Symbols icon name. |
+| `--name` | `string` | Yes | Display name to assign to the new agent user. |
+| `--playbook` | `string` | Yes | Markdown playbook that controls the new agent user's behavior. |
+| `--status` | `string` | No | Current status of the agent. Only ACTIVE agents run and may be auto-assigned to new boxes. Defaults to ACTIVE when omitted. |
+| `--triggers` | `object[]` | No | What makes the agent run. When several triggers match one event, the agent runs once. Defaults to BOX_UPDATED and MENTIONED_IN_COMMENT when omitted, and must include both otherwise. |
 
 #### `streak users get-current-user`
 

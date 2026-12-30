@@ -15,10 +15,10 @@ pub struct BoxBatchUpdateBody {
     /// Custom field values keyed by field key. Null entries leave fields unchanged.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fields: Option<HashMap<String, Option<BoxFieldInput>>>,
-    /// Users assigned to the box. An empty list removes all assignments.
-    #[serde(rename = "assignedToSharingEntries")]
+    /// Replaces the list of users in the box's Assigned To column. Identify each user by userKey or email. Send [] to clear all assignees. Omit to assign the creator on create or keep the current assignees on update.
+    #[serde(rename = "assignedTo")]
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub assigned_to_sharing_entries: Option<Vec<AssigneeInput>>,
+    pub assigned_to: Option<Vec<AssigneeInput>>,
     /// Linked boxes. An empty list removes all links.
     #[serde(rename = "linkedBoxKeys")]
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -58,7 +58,7 @@ pub struct BoxBatchUpdateBodyBuilder {
     notes: Option<String>,
     stage_key: Option<String>,
     fields: Option<HashMap<String, Option<BoxFieldInput>>>,
-    assigned_to_sharing_entries: Option<Vec<AssigneeInput>>,
+    assigned_to: Option<Vec<AssigneeInput>>,
     linked_box_keys: Option<Vec<String>>,
     follower_keys: Option<Vec<String>>,
     contacts: Option<Vec<BoxContactLinkBody>>,
@@ -84,8 +84,8 @@ impl BoxBatchUpdateBodyBuilder {
         self
     }
 
-    pub fn assigned_to_sharing_entries(mut self, value: Vec<AssigneeInput>) -> Self {
-        self.assigned_to_sharing_entries = Some(value);
+    pub fn assigned_to(mut self, value: Vec<AssigneeInput>) -> Self {
+        self.assigned_to = Some(value);
         self
     }
 
@@ -132,7 +132,7 @@ impl BoxBatchUpdateBodyBuilder {
             notes: self.notes,
             stage_key: self.stage_key,
             fields: self.fields,
-            assigned_to_sharing_entries: self.assigned_to_sharing_entries,
+            assigned_to: self.assigned_to,
             linked_box_keys: self.linked_box_keys,
             follower_keys: self.follower_keys,
             contacts: self.contacts,

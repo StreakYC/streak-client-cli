@@ -183,6 +183,62 @@ impl UsersClient {
             .await
     }
 
+    /// Creates an agent on the team with the supplied playbook and returns its user record.
+    ///
+    /// # Arguments
+    ///
+    /// * `options` - Additional request options such as headers, timeout, etc.
+    ///
+    /// # Returns
+    ///
+    /// JSON response from the API
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use streak_sdk::prelude::*;
+    ///
+    /// #[tokio::main]
+    /// async fn main() {
+    ///     let config = ClientConfig {
+    ///         token: Some("<token>".to_string()),
+    ///         ..Default::default()
+    ///     };
+    ///     let client = StreakClient::new(config).expect("Failed to build client");
+    ///     client
+    ///         .users
+    ///         .create_agent_user(
+    ///             &"teamKey".to_string(),
+    ///             &AgentUserCreateBody {
+    ///                 name: "name".to_string(),
+    ///                 playbook: "playbook".to_string(),
+    ///                 assignment_mode: None,
+    ///                 status: None,
+    ///                 avatar_icon: None,
+    ///                 triggers: None,
+    ///             },
+    ///             None,
+    ///         )
+    ///         .await;
+    /// }
+    /// ```
+    pub async fn create_agent_user(
+        &self,
+        team_key: &str,
+        request: &AgentUserCreateBody,
+        options: Option<RequestOptions>,
+    ) -> Result<User, ApiError> {
+        self.http_client
+            .execute_request(
+                Method::POST,
+                &format!("v2/teams/{}/users", team_key),
+                Some(serde_json::to_value(request).map_err(ApiError::Serialization)?),
+                None,
+                options,
+            )
+            .await
+    }
+
     /// Returns the authenticated user's settings.
     ///
     /// # Arguments
